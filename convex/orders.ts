@@ -4,6 +4,11 @@ import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel.d.ts";
 import schema from "./schema";
 import { isAuthorizedAdminUser } from "./adminAccess";
+import {
+  findWorkspaceBySlug,
+  requireWorkspaceAdmin,
+  requireWorkspaceAdminQuery,
+} from "./workspaceAccess";
 
 export const createOrder = mutation({
   args: {
@@ -26,6 +31,7 @@ export const createOrder = mutation({
       }),
     ),
     promoCode: v.optional(v.string()),
+    workspaceSlug: v.optional(v.string()),
   },
   returns: v.object({ orderId: v.id("orders"), total: v.number() }),
   handler: async (ctx, args) => {
@@ -36,12 +42,24 @@ export const createOrder = mutation({
       .withIndex("by_token", (q) => q.eq("tokenIdentifier", identity.tokenIdentifier))
       .unique();
     if (!user) throw new Error("User profile not found");
+    const workspace = args.workspaceSlug
+      ? await findWorkspaceBySlug(ctx, args.workspaceSlug)
+      : null;
+    if (args.workspaceSlug && (!workspace || workspace.status !== "active")) {
+      throw new Error("This workspace is unavailable");
+    }
     const products = await Promise.all(
       args.items.map((item) => ctx.db.get(item.productId)),
     );
     const orderItems = args.items.map((item, index) => {
       const product = products[index];
       if (!product) throw new Error("A product in your cart is no longer available");
+      if (workspace && product.workspaceId !== workspace._id) {
+        throw new Error("Your cart contains a product from another workspace");
+      }
+      if (!workspace && product.workspaceId !== undefined) {
+        throw new Error("Your cart contains a product from another workspace");
+      }
       if (!Number.isInteger(item.quantity) || item.quantity < 1) {
         throw new Error("Cart quantity is invalid");
       }
@@ -95,15 +113,24 @@ export const createOrder = mutation({
     let discount = 0;
     let referralCode: Doc<"referralCodes"> | null = null;
 
-    if (promoCode === "CYBER40") {
+    if (!workspace && promoCode === "CYBER40") {
       discount = Math.round(subtotal * 0.1 * 100) / 100;
-    } else if (promoCode === "PD20") {
+    } else if (!workspace && promoCode === "PD20") {
       discount = Math.round(subtotal * 0.2 * 100) / 100;
     } else if (promoCode) {
-      referralCode = await ctx.db
-        .query("referralCodes")
-        .withIndex("by_code", (q) => q.eq("code", promoCode))
-        .unique();
+      referralCode = workspace
+        ? await ctx.db
+            .query("referralCodes")
+            .withIndex("by_workspace_and_code", (q) =>
+              q.eq("workspaceId", workspace._id).eq("code", promoCode),
+            )
+            .unique()
+        : await ctx.db
+            .query("referralCodes")
+            .withIndex("by_workspace_and_code", (q) =>
+              q.eq("workspaceId", undefined).eq("code", promoCode),
+            )
+            .unique();
       if (
         !referralCode ||
         referralCode.redeemedBy ||
@@ -114,12 +141,24 @@ export const createOrder = mutation({
       if (referralCode.userId === user._id) {
         throw new Error("You cannot use your own referral code");
       }
-      const previousOrder = await ctx.db
-        .query("orders")
-        .withIndex("by_user_and_payment_status", (q) =>
-          q.eq("userId", user._id).eq("paymentStatus", "paid"),
-        )
-        .first();
+      const previousOrder = workspace
+        ? await ctx.db
+            .query("orders")
+            .withIndex("by_workspace_and_user_and_payment_status", (q) =>
+              q
+                .eq("workspaceId", workspace._id)
+                .eq("userId", user._id)
+                .eq("paymentStatus", "paid"),
+            )
+            .first()
+        : await ctx.db
+            .query("orders")
+            .withIndex("by_workspace_and_user_and_payment_status", (q) =>
+              q.eq("workspaceId", undefined)
+                .eq("userId", user._id)
+                .eq("paymentStatus", "paid"),
+            )
+            .first();
       if (previousOrder) {
         throw new Error("Referral discounts are for first-time customers");
       }
@@ -127,6 +166,7 @@ export const createOrder = mutation({
     }
     const total = subtotal - discount + deliveryFee;
     const orderId = await ctx.db.insert("orders", {
+      ...(workspace ? { workspaceId: workspace._id } : {}),
       userId: user._id,
       status: "pending",
       paymentStatus: "pending",
@@ -147,7 +187,13 @@ export const createOrder = mutation({
     }
 
     await Promise.all(
-      orderItems.map((item) => ctx.db.insert("orderItems", { orderId, ...item })),
+      orderItems.map((item) =>
+        ctx.db.insert("orderItems", {
+          orderId,
+          ...(workspace ? { workspaceId: workspace._id } : {}),
+          ...item,
+        }),
+      ),
     );
 
     return { orderId, total };
@@ -249,8 +295,8 @@ export const getOrderForPaystackReference = internalQuery({
 });
 
 export const getUserOrders = query({
-  args: {},
-  handler: async (ctx) => {
+  args: { workspaceSlug: v.optional(v.string()) },
+  handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return [];
     const user = await ctx.db
@@ -258,17 +304,31 @@ export const getUserOrders = query({
       .withIndex("by_token", (q) => q.eq("tokenIdentifier", identity.tokenIdentifier))
       .unique();
     if (!user) return [];
-    const orders = await ctx.db
-      .query("orders")
-      .withIndex("by_user", (q) => q.eq("userId", user._id))
-      .order("desc")
-      .collect();
+    const workspace = args.workspaceSlug
+      ? await findWorkspaceBySlug(ctx, args.workspaceSlug)
+      : null;
+    if (args.workspaceSlug && (!workspace || workspace.status !== "active")) return [];
+    const orders = workspace
+      ? await ctx.db
+          .query("orders")
+          .withIndex("by_workspace_and_user", (q) =>
+            q.eq("workspaceId", workspace._id).eq("userId", user._id),
+          )
+          .order("desc")
+          .take(100)
+      : await ctx.db
+          .query("orders")
+          .withIndex("by_workspace_and_user", (q) =>
+            q.eq("workspaceId", undefined).eq("userId", user._id),
+          )
+          .order("desc")
+          .take(100);
     return await Promise.all(
       orders.map(async (order) => {
         const items = await ctx.db
           .query("orderItems")
           .withIndex("by_order", (q) => q.eq("orderId", order._id))
-          .collect();
+          .take(100);
         return { ...order, items };
       }),
     );
@@ -276,7 +336,10 @@ export const getUserOrders = query({
 });
 
 export const listMyOrders = query({
-  args: { paginationOpts: paginationOptsValidator },
+  args: {
+    paginationOpts: paginationOptsValidator,
+    workspaceSlug: v.optional(v.string()),
+  },
   returns: paginationResultValidator(
     v.object({
       order: schema.doc("orders"),
@@ -292,11 +355,31 @@ export const listMyOrders = query({
       .unique();
     if (!user) throw new Error("User not found");
 
-    const ordersPage = await ctx.db
-      .query("orders")
-      .withIndex("by_user", (q) => q.eq("userId", user._id))
-      .order("desc")
-      .paginate(args.paginationOpts);
+    const workspace = args.workspaceSlug
+      ? await findWorkspaceBySlug(ctx, args.workspaceSlug)
+      : null;
+    if (args.workspaceSlug && (!workspace || workspace.status !== "active")) {
+      return {
+        page: [],
+        isDone: true,
+        continueCursor: "",
+      };
+    }
+    const ordersPage = workspace
+      ? await ctx.db
+          .query("orders")
+          .withIndex("by_workspace_and_user", (q) =>
+            q.eq("workspaceId", workspace._id).eq("userId", user._id),
+          )
+          .order("desc")
+          .paginate(args.paginationOpts)
+      : await ctx.db
+          .query("orders")
+          .withIndex("by_workspace_and_user", (q) =>
+            q.eq("workspaceId", undefined).eq("userId", user._id),
+          )
+          .order("desc")
+          .paginate(args.paginationOpts);
     const page = await Promise.all(
       ordersPage.page.map(async (order) => ({
         order,
@@ -311,22 +394,44 @@ export const listMyOrders = query({
 });
 
 export const getAllOrders = query({
-  args: {},
-  handler: async (ctx) => {
+  args: { workspaceSlug: v.optional(v.string()) },
+  handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return [];
+    if (args.workspaceSlug) {
+      const { workspace } = await requireWorkspaceAdminQuery(ctx, args.workspaceSlug);
+      const orders = await ctx.db
+        .query("orders")
+        .withIndex("by_workspace", (q) => q.eq("workspaceId", workspace._id))
+        .order("desc")
+        .take(500);
+      return await Promise.all(
+        orders.map(async (order) => {
+          const items = await ctx.db
+            .query("orderItems")
+            .withIndex("by_order", (q) => q.eq("orderId", order._id))
+            .take(100);
+          const customer = order.userId ? await ctx.db.get(order.userId) : null;
+          return { ...order, items, customer };
+        }),
+      );
+    }
     const user = await ctx.db
       .query("users")
       .withIndex("by_token", (q) => q.eq("tokenIdentifier", identity.tokenIdentifier))
       .unique();
     if (!isAuthorizedAdminUser(user, identity.email)) return [];
-    const orders = await ctx.db.query("orders").order("desc").collect();
+    const orders = await ctx.db
+      .query("orders")
+      .withIndex("by_workspace", (q) => q.eq("workspaceId", undefined))
+      .order("desc")
+      .take(500);
     return await Promise.all(
       orders.map(async (order) => {
         const items = await ctx.db
           .query("orderItems")
           .withIndex("by_order", (q) => q.eq("orderId", order._id))
-          .collect();
+          .take(100);
         const customer = order.userId ? await ctx.db.get(order.userId) : null;
         return { ...order, items, customer };
       }),
@@ -335,12 +440,20 @@ export const getAllOrders = query({
 });
 
 export const getOrderById = query({
-  args: { orderId: v.id("orders") },
+  args: { orderId: v.id("orders"), workspaceSlug: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return null;
     const order = await ctx.db.get(args.orderId);
     if (!order) return null;
+    const workspace = args.workspaceSlug
+      ? await findWorkspaceBySlug(ctx, args.workspaceSlug)
+      : null;
+    if (
+      args.workspaceSlug &&
+      (!workspace || workspace.status !== "active" || order.workspaceId !== workspace._id)
+    ) return null;
+    if (!args.workspaceSlug && order.workspaceId !== undefined) return null;
     const user = await ctx.db
       .query("users")
       .withIndex("by_token", (q) => q.eq("tokenIdentifier", identity.tokenIdentifier))
@@ -364,17 +477,35 @@ export const updateOrderStatus = mutation({
       v.literal("delivered"),
       v.literal("cancelled"),
     ),
+    workspaceSlug: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Unauthorized");
+    if (args.workspaceSlug) {
+      const { workspace } = await requireWorkspaceAdmin(ctx, args.workspaceSlug);
+      const order = await ctx.db.get(args.orderId);
+      if (order?.workspaceId !== workspace._id) {
+        throw new Error("Order does not belong to this workspace");
+      }
+      if (args.status === "cancelled" && order.referralCodeId) {
+        const referralCode = await ctx.db.get(order.referralCodeId);
+        if (referralCode?.reservedOrderId === order._id) {
+          await ctx.db.patch(referralCode._id, { reservedOrderId: undefined });
+        }
+      }
+      await ctx.db.patch(args.orderId, { status: args.status });
+      return;
+    }
     const user = await ctx.db
       .query("users")
       .withIndex("by_token", (q) => q.eq("tokenIdentifier", identity.tokenIdentifier))
       .unique();
     if (!isAuthorizedAdminUser(user, identity.email)) throw new Error("Forbidden");
     const order = await ctx.db.get(args.orderId);
-    if (!order) throw new Error("Order not found");
+    if (!order || order.workspaceId !== undefined) {
+      throw new Error("Order does not belong to PD STORES");
+    }
     if (args.status === "cancelled" && order.referralCodeId) {
       const referralCode = await ctx.db.get(order.referralCodeId);
       if (referralCode?.reservedOrderId === order._id) {
@@ -386,10 +517,62 @@ export const updateOrderStatus = mutation({
 });
 
 export const getAdminStats = query({
-  args: {},
-  handler: async (ctx) => {
+  args: { workspaceSlug: v.optional(v.string()) },
+  handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return null;
+    if (args.workspaceSlug) {
+      const { workspace } = await requireWorkspaceAdminQuery(ctx, args.workspaceSlug);
+      const orders = await ctx.db
+        .query("orders")
+        .withIndex("by_workspace", (q) => q.eq("workspaceId", workspace._id))
+        .take(1000);
+      const products = await ctx.db
+        .query("products")
+        .withIndex("by_workspace", (q) => q.eq("workspaceId", workspace._id))
+        .take(1000);
+      const customerIds = new Set(orders.flatMap((order) => order.userId ? [order.userId] : []));
+      const totalRevenue = orders
+        .filter((order) => order.paymentStatus === "paid")
+        .reduce((sum, order) => sum + order.total, 0);
+      const statusBreakdown = {
+        pending: 0,
+        confirmed: 0,
+        processing: 0,
+        shipped: 0,
+        delivered: 0,
+        cancelled: 0,
+      };
+      for (const order of orders) statusBreakdown[order.status] += 1;
+      const now = Date.now();
+      const monthlyRevenue = Array.from({ length: 6 }, (_, index) => {
+        const date = new Date(now);
+        date.setMonth(date.getMonth() - (5 - index));
+        return {
+          month: date.toLocaleString("default", { month: "short" }),
+          revenue: orders
+            .filter((order) => {
+              const orderDate = new Date(order._creationTime);
+              return (
+                orderDate.getMonth() === date.getMonth() &&
+                orderDate.getFullYear() === date.getFullYear() &&
+                order.paymentStatus === "paid"
+              );
+            })
+            .reduce((sum, order) => sum + order.total, 0),
+        };
+      });
+      return {
+        totalOrders: orders.length,
+        totalRevenue,
+        totalUsers: customerIds.size,
+        totalProducts: products.length,
+        pendingOrders: statusBreakdown.pending,
+        deliveredOrders: statusBreakdown.delivered,
+        statusBreakdown,
+        monthlyRevenue,
+      };
+    }
     const user = await ctx.db
       .query("users")
       .withIndex("by_token", (q) => q.eq("tokenIdentifier", identity.tokenIdentifier))
@@ -398,9 +581,15 @@ export const getAdminStats = query({
 
     const ORDER_STATUSES = ["pending", "confirmed", "processing", "shipped", "delivered", "cancelled"] as const;
 
-    const orders = await ctx.db.query("orders").collect();
-    const users = await ctx.db.query("users").collect();
-    const products = await ctx.db.query("products").collect();
+    const orders = await ctx.db
+      .query("orders")
+      .withIndex("by_workspace", (q) => q.eq("workspaceId", undefined))
+      .take(1000);
+    const products = await ctx.db
+      .query("products")
+      .withIndex("by_workspace", (q) => q.eq("workspaceId", undefined))
+      .take(1000);
+    const customerIds = new Set(orders.flatMap((order) => order.userId ? [order.userId] : []));
 
     const totalRevenue = orders
       .filter((o) => o.paymentStatus === "paid")
@@ -432,7 +621,7 @@ export const getAdminStats = query({
     return {
       totalOrders: orders.length,
       totalRevenue,
-      totalUsers: users.length,
+      totalUsers: customerIds.size,
       totalProducts: products.length,
       pendingOrders,
       deliveredOrders,

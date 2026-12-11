@@ -1,6 +1,8 @@
 import { v } from "convex/values";
 import { isAuthorizedAdminUser } from "./adminAccess";
 import { mutation, query, type MutationCtx } from "./_generated/server";
+import { findWorkspaceBySlug, requireWorkspaceStaff } from "./workspaceAccess";
+import type { Id } from "./_generated/dataModel";
 
 const socialPlatformValidator = v.union(
   v.literal("Instagram"),
@@ -13,7 +15,10 @@ const socialPlatformValidator = v.union(
   v.literal("WhatsApp"),
 );
 
-async function requireAdmin(ctx: MutationCtx) {
+async function requireAdmin(ctx: MutationCtx, workspaceSlug?: string) {
+  if (workspaceSlug) {
+    return (await requireWorkspaceStaff(ctx, workspaceSlug)).workspace._id;
+  }
   const identity = await ctx.auth.getUserIdentity();
   if (!identity) throw new Error("Unauthorized");
 
@@ -25,10 +30,11 @@ async function requireAdmin(ctx: MutationCtx) {
     .unique();
   if (!isAuthorizedAdminUser(user, identity.email))
     throw new Error("Forbidden");
+  return undefined;
 }
 
 export const getContent = query({
-  args: {},
+  args: { workspaceSlug: v.optional(v.string()) },
   returns: v.object({
     content: v.union(
       v.object({
@@ -60,15 +66,39 @@ export const getContent = query({
     ),
     teamInitialized: v.boolean(),
   }),
-  handler: async (ctx) => {
-    const content = await ctx.db
-      .query("aboutContent")
-      .withIndex("by_key", (q) => q.eq("key", "about"))
-      .unique();
-    const teamState = await ctx.db
-      .query("aboutTeamState")
-      .withIndex("by_key", (q) => q.eq("key", "about"))
-      .unique();
+  handler: async (ctx, args) => {
+    const workspace = args.workspaceSlug
+      ? await findWorkspaceBySlug(ctx, args.workspaceSlug)
+      : null;
+    if (args.workspaceSlug && (!workspace || workspace.status !== "active")) {
+      return { content: null, teamInitialized: false };
+    }
+    const content = workspace
+      ? await ctx.db
+          .query("aboutContent")
+          .withIndex("by_workspace_and_key", (q) =>
+            q.eq("workspaceId", workspace._id).eq("key", "about"),
+          )
+          .unique()
+      : await ctx.db
+          .query("aboutContent")
+          .withIndex("by_workspace_and_key", (q) =>
+            q.eq("workspaceId", undefined).eq("key", "about"),
+          )
+          .unique();
+    const teamState = workspace
+      ? await ctx.db
+          .query("aboutTeamState")
+          .withIndex("by_workspace_and_key", (q) =>
+            q.eq("workspaceId", workspace._id).eq("key", "about"),
+          )
+          .unique()
+      : await ctx.db
+          .query("aboutTeamState")
+          .withIndex("by_workspace_and_key", (q) =>
+            q.eq("workspaceId", undefined).eq("key", "about"),
+          )
+          .unique();
     if (!content) {
       return {
         content: null,
@@ -100,7 +130,7 @@ export const getContent = query({
 });
 
 export const listTeamMembers = query({
-  args: {},
+  args: { workspaceSlug: v.optional(v.string()) },
   returns: v.array(
     v.object({
       _id: v.id("aboutTeamMembers"),
@@ -112,11 +142,22 @@ export const listTeamMembers = query({
       order: v.number(),
     }),
   ),
-  handler: async (ctx) => {
-    const members = await ctx.db
-      .query("aboutTeamMembers")
-      .withIndex("by_order")
-      .take(30);
+  handler: async (ctx, args) => {
+    const workspace = args.workspaceSlug
+      ? await findWorkspaceBySlug(ctx, args.workspaceSlug)
+      : null;
+    if (args.workspaceSlug && (!workspace || workspace.status !== "active")) return [];
+    const members = workspace
+      ? await ctx.db
+          .query("aboutTeamMembers")
+          .withIndex("by_workspace_and_order", (q) => q.eq("workspaceId", workspace._id))
+          .take(30)
+      : await ctx.db
+          .query("aboutTeamMembers")
+          .withIndex("by_workspace_and_order", (q) =>
+            q.eq("workspaceId", undefined),
+          )
+          .take(30);
     return await Promise.all(
       members.map(async (member) => ({
         _id: member._id,
@@ -157,10 +198,11 @@ export const saveContent = mutation({
     ctaTitle: v.string(),
     ctaDescription: v.string(),
     storyImageStorageId: v.optional(v.union(v.id("_storage"), v.null())),
+    workspaceSlug: v.optional(v.string()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    await requireAdmin(ctx);
+    const workspaceId = await requireAdmin(ctx, args.workspaceSlug);
     if (
       args.storyParagraphs.length > 12 ||
       args.stats.length > 6 ||
@@ -171,11 +213,20 @@ export const saveContent = mutation({
       );
     }
 
-    const current = await ctx.db
-      .query("aboutContent")
-      .withIndex("by_key", (q) => q.eq("key", "about"))
-      .unique();
-    const { storyImageStorageId, ...content } = args;
+    const current = workspaceId
+      ? await ctx.db
+          .query("aboutContent")
+          .withIndex("by_workspace_and_key", (q) =>
+            q.eq("workspaceId", workspaceId).eq("key", "about"),
+          )
+          .unique()
+      : await ctx.db
+          .query("aboutContent")
+          .withIndex("by_workspace_and_key", (q) =>
+            q.eq("workspaceId", undefined).eq("key", "about"),
+          )
+          .unique();
+    const { storyImageStorageId, workspaceSlug: _workspaceSlug, ...content } = args;
 
     if (current) {
       await ctx.db.patch(current._id, {
@@ -186,6 +237,7 @@ export const saveContent = mutation({
       });
     } else {
       await ctx.db.insert("aboutContent", {
+        ...(workspaceId ? { workspaceId } : {}),
         key: "about",
         ...content,
         ...(storyImageStorageId ? { storyImageStorageId } : {}),
@@ -203,13 +255,18 @@ export const saveTeamMember = mutation({
     bio: v.string(),
     imageStorageId: v.optional(v.union(v.id("_storage"), v.null())),
     order: v.number(),
+    workspaceSlug: v.optional(v.string()),
   },
   returns: v.id("aboutTeamMembers"),
   handler: async (ctx, args) => {
-    await requireAdmin(ctx);
-    const { id, imageStorageId, ...fields } = args;
+    const workspaceId = await requireAdmin(ctx, args.workspaceSlug);
+    const { id, imageStorageId, workspaceSlug: _workspaceSlug, ...fields } = args;
 
     if (id) {
+      const current = await ctx.db.get(id);
+      if (current?.workspaceId !== workspaceId) {
+        throw new Error("Team member does not belong to this workspace");
+      }
       await ctx.db.patch(id, {
         ...fields,
         ...(imageStorageId !== undefined
@@ -219,15 +276,23 @@ export const saveTeamMember = mutation({
       return id;
     }
 
-    const currentMembers = await ctx.db
-      .query("aboutTeamMembers")
-      .withIndex("by_order")
-      .take(30);
+    const currentMembers = workspaceId
+      ? await ctx.db
+          .query("aboutTeamMembers")
+          .withIndex("by_workspace_and_order", (q) => q.eq("workspaceId", workspaceId))
+          .take(30)
+      : await ctx.db
+          .query("aboutTeamMembers")
+          .withIndex("by_workspace_and_order", (q) =>
+            q.eq("workspaceId", undefined),
+          )
+          .take(30);
     if (currentMembers.length >= 30) {
       throw new Error("About team can contain at most 30 members");
     }
 
     return await ctx.db.insert("aboutTeamMembers", {
+      ...(workspaceId ? { workspaceId } : {}),
       ...fields,
       ...(imageStorageId ? { imageStorageId } : {}),
     });
@@ -236,6 +301,7 @@ export const saveTeamMember = mutation({
 
 export const replaceTeamMembers = mutation({
   args: {
+    workspaceSlug: v.optional(v.string()),
     members: v.array(
       v.object({
         name: v.string(),
@@ -248,15 +314,22 @@ export const replaceTeamMembers = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    await requireAdmin(ctx);
+    const workspaceId = await requireAdmin(ctx, args.workspaceSlug);
     if (args.members.length > 30) {
       throw new Error("About team can contain at most 30 members");
     }
 
-    const currentMembers = await ctx.db
-      .query("aboutTeamMembers")
-      .withIndex("by_order")
-      .take(31);
+    const currentMembers = workspaceId
+      ? await ctx.db
+          .query("aboutTeamMembers")
+          .withIndex("by_workspace_and_order", (q) => q.eq("workspaceId", workspaceId))
+          .take(31)
+      : await ctx.db
+          .query("aboutTeamMembers")
+          .withIndex("by_workspace_and_order", (q) =>
+            q.eq("workspaceId", undefined),
+          )
+          .take(31);
     if (currentMembers.length > 30) {
       throw new Error("Existing About team exceeds the replacement limit");
     }
@@ -265,16 +338,29 @@ export const replaceTeamMembers = mutation({
       await ctx.db.delete(member._id);
     }
     for (const member of args.members) {
-      await ctx.db.insert("aboutTeamMembers", member);
+      await ctx.db.insert("aboutTeamMembers", {
+        ...(workspaceId ? { workspaceId } : {}),
+        ...member,
+      });
     }
-    const state = await ctx.db
-      .query("aboutTeamState")
-      .withIndex("by_key", (q) => q.eq("key", "about"))
-      .unique();
+    const state = workspaceId
+      ? await ctx.db
+          .query("aboutTeamState")
+          .withIndex("by_workspace_and_key", (q) =>
+            q.eq("workspaceId", workspaceId).eq("key", "about"),
+          )
+          .unique()
+      : await ctx.db
+          .query("aboutTeamState")
+          .withIndex("by_workspace_and_key", (q) =>
+            q.eq("workspaceId", undefined).eq("key", "about"),
+          )
+          .unique();
     if (state) {
       await ctx.db.patch(state._id, { teamInitialized: true });
     } else {
       await ctx.db.insert("aboutTeamState", {
+        ...(workspaceId ? { workspaceId } : {}),
         key: "about",
         teamInitialized: true,
       });
@@ -284,17 +370,21 @@ export const replaceTeamMembers = mutation({
 });
 
 export const removeTeamMember = mutation({
-  args: { id: v.id("aboutTeamMembers") },
+  args: { id: v.id("aboutTeamMembers"), workspaceSlug: v.optional(v.string()) },
   returns: v.null(),
   handler: async (ctx, args) => {
-    await requireAdmin(ctx);
+    const workspaceId = await requireAdmin(ctx, args.workspaceSlug);
+    const member = await ctx.db.get(args.id);
+    if (member?.workspaceId !== workspaceId) {
+      throw new Error("Team member does not belong to this workspace");
+    }
     await ctx.db.delete(args.id);
     return null;
   },
 });
 
 export const listSocialLinks = query({
-  args: {},
+  args: { workspaceSlug: v.optional(v.string()) },
   returns: v.array(
     v.object({
       platform: socialPlatformValidator,
@@ -303,8 +393,21 @@ export const listSocialLinks = query({
       active: v.boolean(),
     }),
   ),
-  handler: async (ctx) => {
-    return await ctx.db.query("aboutSocialLinks").withIndex("by_order").take(8);
+  handler: async (ctx, args) => {
+    if (args.workspaceSlug) {
+      const workspace = await findWorkspaceBySlug(ctx, args.workspaceSlug);
+      if (!workspace || workspace.status !== "active") return [];
+      return await ctx.db
+        .query("aboutSocialLinks")
+        .withIndex("by_workspace_and_order", (q) => q.eq("workspaceId", workspace._id))
+        .take(8);
+    }
+    return await ctx.db
+      .query("aboutSocialLinks")
+      .withIndex("by_workspace_and_order", (q) =>
+        q.eq("workspaceId", undefined),
+      )
+      .take(8);
   },
 });
 
@@ -314,10 +417,11 @@ export const saveSocialLink = mutation({
     url: v.string(),
     order: v.number(),
     active: v.boolean(),
+    workspaceSlug: v.optional(v.string()),
   },
   returns: v.id("aboutSocialLinks"),
   handler: async (ctx, args) => {
-    await requireAdmin(ctx);
+    const workspaceId = await requireAdmin(ctx, args.workspaceSlug);
     let parsedUrl: URL;
     try {
       parsedUrl = new URL(args.url);
@@ -328,27 +432,49 @@ export const saveSocialLink = mutation({
       throw new Error("Social link URL must use the http: or https: protocol");
     }
 
-    const current = await ctx.db
-      .query("aboutSocialLinks")
-      .withIndex("by_platform", (q) => q.eq("platform", args.platform))
-      .unique();
+    const current = workspaceId
+      ? await ctx.db
+          .query("aboutSocialLinks")
+          .withIndex("by_workspace_and_platform", (q) =>
+            q.eq("workspaceId", workspaceId).eq("platform", args.platform),
+          )
+          .unique()
+      : await ctx.db
+          .query("aboutSocialLinks")
+          .withIndex("by_workspace_and_platform", (q) =>
+            q.eq("workspaceId", undefined).eq("platform", args.platform),
+          )
+          .unique();
+    const { workspaceSlug: _workspaceSlug, ...fields } = args;
     if (current) {
-      await ctx.db.patch(current._id, args);
+      await ctx.db.patch(current._id, fields);
       return current._id;
     }
-    return await ctx.db.insert("aboutSocialLinks", args);
+    return await ctx.db.insert("aboutSocialLinks", {
+      ...(workspaceId ? { workspaceId } : {}),
+      ...fields,
+    });
   },
 });
 
 export const removeSocialLink = mutation({
-  args: { platform: socialPlatformValidator },
+  args: { platform: socialPlatformValidator, workspaceSlug: v.optional(v.string()) },
   returns: v.null(),
   handler: async (ctx, args) => {
-    await requireAdmin(ctx);
-    const current = await ctx.db
-      .query("aboutSocialLinks")
-      .withIndex("by_platform", (q) => q.eq("platform", args.platform))
-      .unique();
+    const workspaceId = await requireAdmin(ctx, args.workspaceSlug);
+    const current = workspaceId
+      ? await ctx.db
+          .query("aboutSocialLinks")
+          .withIndex("by_workspace_and_platform", (q) =>
+            q.eq("workspaceId", workspaceId).eq("platform", args.platform),
+          )
+          .unique()
+      : await ctx.db
+          .query("aboutSocialLinks")
+          .withIndex("by_workspace_and_platform", (q) =>
+            q.eq("workspaceId", undefined).eq("platform", args.platform),
+          )
+          .unique();
     if (current) await ctx.db.delete(current._id);
     return null;
   },

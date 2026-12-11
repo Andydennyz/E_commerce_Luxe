@@ -3,6 +3,7 @@ import { useInView } from "react-intersection-observer";
 import { Link } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
 import NeonButton from "@/components/neon-button.tsx";
+import { useWorkspace, workspacePath } from "@/components/providers/workspace.tsx";
 
 const galleryImages = [
   {
@@ -28,6 +29,7 @@ const galleryImages = [
 ];
 
 export default function GallerySection() {
+  const { slug, name } = useWorkspace();
   const { ref, inView } = useInView({ triggerOnce: true, threshold: 0.1 });
 
   return (
@@ -39,7 +41,7 @@ export default function GallerySection() {
         className="text-center mb-12"
       >
         <span className="text-xs uppercase tracking-[0.3em] text-accent font-semibold">
-          @pdstores
+          @{name.toLowerCase().replace(/[^a-z0-9]/g, "")}
         </span>
         <h2
           className="text-3xl md:text-4xl font-black uppercase mt-2"
@@ -74,7 +76,7 @@ export default function GallerySection() {
       </div>
 
       <div className="text-center mt-10">
-        <Link to="/collections">
+        <Link to={workspacePath(slug, "/collections")}>
           <NeonButton variant="ghost">
             Explore Full Collection <ArrowRight className="w-4 h-4" />
           </NeonButton>

@@ -14,6 +14,7 @@ import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils.ts";
 import { useGuestCart } from "@/components/providers/guest-cart.tsx";
 import { useRequireAuth } from "@/hooks/use-require-auth.ts";
+import { useWorkspace, workspacePath } from "@/components/providers/workspace.tsx";
 
 const VALID_COUPONS: Record<string, { label: string; pct: number }> = {
   CYBER40: { label: "CYBER40", pct: 0.1 },
@@ -81,6 +82,11 @@ function parseSharedCart(value: string | null): SharedCartLine[] | null {
 }
 
 function CartContent() {
+  const { slug: workspaceSlug } = useWorkspace();
+  const workspaceArgs = workspaceSlug ? { workspaceSlug } : {};
+  const pendingPromoKey = workspaceSlug
+    ? `${PENDING_PROMO_KEY}:${workspaceSlug}`
+    : PENDING_PROMO_KEY;
   const {
     items: cartItems,
     addItem,
@@ -91,22 +97,19 @@ function CartContent() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { isAuthenticated, requireAuth } = useRequireAuth();
   const ensureReferralCode = useMutation(api.referrals.ensureMyReferralCode);
-  const referralInfo = useQuery(
-    api.referrals.getMyReferralInfo,
-    isAuthenticated ? {} : "skip",
-  );
+  const referralInfo = useQuery(api.referrals.getMyReferralInfo, isAuthenticated ? workspaceArgs : "skip");
   const sharedCartParam = searchParams.get("items");
   const sharedCartItems = parseSharedCart(sharedCartParam);
   const sharedProducts = useQuery(
     api.products.getByIds,
     isAuthenticated && sharedCartItems
-      ? { ids: sharedCartItems.map((item) => item.productId as Id<"products">) }
+      ? { ids: sharedCartItems.map((item) => item.productId as Id<"products">), ...workspaceArgs }
       : "skip",
   );
   const importedShareRef = useRef<string | null>(null);
   const initialPromo =
     new URLSearchParams(window.location.search).get("promo") ??
-    window.sessionStorage.getItem(PENDING_PROMO_KEY) ??
+    window.sessionStorage.getItem(pendingPromoKey) ??
     "";
 
   const [couponInput, setCouponInput] = useState("");
@@ -121,8 +124,8 @@ function CartContent() {
     api.referrals.checkCode,
     pendingReferralCode &&
       isAuthenticated &&
-      !VALID_COUPONS[pendingReferralCode.trim().toUpperCase()]
-      ? { code: pendingReferralCode }
+      !(workspaceSlug ? undefined : VALID_COUPONS[pendingReferralCode.trim().toUpperCase()])
+      ? { code: pendingReferralCode, ...workspaceArgs }
       : "skip",
   );
 
@@ -176,18 +179,18 @@ function CartContent() {
 
   useEffect(() => {
     if (!pendingReferralCode) return;
-    const legacyCoupon =
+    const legacyCoupon = workspaceSlug ? undefined :
       VALID_COUPONS[pendingReferralCode.trim().toUpperCase()];
     if (legacyCoupon) {
       setAppliedCoupon({ ...legacyCoupon, referral: false });
       setCouponInput(pendingReferralCode);
       setPendingReferralCode("");
-      window.sessionStorage.removeItem(PENDING_PROMO_KEY);
+      window.sessionStorage.removeItem(pendingPromoKey);
       return;
     }
     if (referralCheck === undefined) return;
     setCouponInput(pendingReferralCode);
-    window.sessionStorage.removeItem(PENDING_PROMO_KEY);
+    window.sessionStorage.removeItem(pendingPromoKey);
     if (referralCheck.valid) {
       setAppliedCoupon({
         label: pendingReferralCode,
@@ -236,7 +239,7 @@ function CartContent() {
               : "Sign In to Add Shared Items"}
           </NeonButton>
         )}
-        <Link to="/shop">
+        <Link to={workspacePath(workspaceSlug, "/shop")}>
           <NeonButton size="lg">
             <ShoppingCart className="w-5 h-5" /> Browse Shop
           </NeonButton>
@@ -264,14 +267,14 @@ function CartContent() {
       return;
     }
     if (!isAuthenticated) {
-      window.sessionStorage.setItem(PENDING_PROMO_KEY, code);
+      window.sessionStorage.setItem(pendingPromoKey, code);
       await requireAuth("use a promo code");
       return;
     }
     if (!(await requireAuth("use a promo code"))) return;
-    if (VALID_COUPONS[code]) {
+    if (!workspaceSlug && VALID_COUPONS[code]) {
       setPendingReferralCode("");
-      window.sessionStorage.removeItem(PENDING_PROMO_KEY);
+      window.sessionStorage.removeItem(pendingPromoKey);
       setAppliedCoupon({ ...VALID_COUPONS[code], referral: false });
       toast.success(`Coupon applied! ${VALID_COUPONS[code].pct * 100}% off`);
     } else {
@@ -295,7 +298,7 @@ function CartContent() {
       return;
     }
     try {
-      const code = await ensureReferralCode({});
+      const code = await ensureReferralCode(workspaceArgs);
       const params = new URLSearchParams();
       params.set(
         "items",
@@ -310,7 +313,7 @@ function CartContent() {
         ),
       );
       params.set("promo", code);
-      const link = `${window.location.origin}/cart?${params.toString()}`;
+      const link = `${window.location.origin}${workspacePath(workspaceSlug, `/cart?${params.toString()}`)}`;
       if (link.length > 7000) {
         toast.error("This cart is too large to share as a link.");
         return;
@@ -378,7 +381,7 @@ function CartContent() {
               <GlassCard className={cn("p-4 transition-opacity", removingId === item.localId && "opacity-50")}>
                 <div className="flex gap-4">
                   {/* Image */}
-                  <Link to={`/product/${item.product.slug}`} className="shrink-0">
+                  <Link to={workspacePath(workspaceSlug, `/product/${item.product.slug}`)} className="shrink-0">
                     <div className="w-20 h-24 sm:w-24 sm:h-28 rounded-sm overflow-hidden bg-secondary">
                       <img
                         src={item.product.images[0] ?? ""}
@@ -391,7 +394,7 @@ function CartContent() {
 
                   {/* Details */}
                   <div className="flex-1 min-w-0 space-y-1.5">
-                    <Link to={`/product/${item.product.slug}`}>
+                    <Link to={workspacePath(workspaceSlug, `/product/${item.product.slug}`)}>
                       <h3 className="font-semibold text-sm sm:text-base line-clamp-2 hover:text-primary transition-colors">
                         {item.product.name}
                       </h3>
@@ -600,16 +603,19 @@ function CartContent() {
                 if (await requireAuth("check out")) {
                   const promoCode = appliedCoupon?.label;
                   navigate(
-                    promoCode
-                      ? `/checkout?promo=${encodeURIComponent(promoCode)}`
-                      : "/checkout",
+                    workspacePath(
+                      workspaceSlug,
+                      promoCode
+                        ? `/checkout?promo=${encodeURIComponent(promoCode)}`
+                        : "/checkout",
+                    ),
                   );
                 }
               }}
             >
               Checkout <ArrowRight className="w-4 h-4" />
             </NeonButton>
-            <Link to="/shop" className="block text-center text-xs text-muted-foreground hover:text-primary transition-colors py-1">
+            <Link to={workspacePath(workspaceSlug, "/shop")} className="block text-center text-xs text-muted-foreground hover:text-primary transition-colors py-1">
               ← Continue Shopping
             </Link>
           </div>

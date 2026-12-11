@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils.ts";
 import type { Doc } from "@/convex/_generated/dataModel.d.ts";
 import { useGuestCart } from "@/components/providers/guest-cart.tsx";
 import { useRequireAuth } from "@/hooks/use-require-auth.ts";
+import { useWorkspace, workspacePath } from "@/components/providers/workspace.tsx";
 
 interface ProductCardProps {
   product: Doc<"products">;
@@ -15,7 +16,9 @@ interface ProductCardProps {
 }
 
 function WishlistButton({ productId }: { productId: Doc<"products">["_id"] }) {
-  const isWishlisted = useQuery(api.wishlist.isInWishlist, { productId });
+  const { slug } = useWorkspace();
+  const workspaceArgs = slug ? { workspaceSlug: slug } : {};
+  const isWishlisted = useQuery(api.wishlist.isInWishlist, { productId, ...workspaceArgs });
   const toggle = useMutation(api.wishlist.toggleWishlist);
   const { requireAuth } = useRequireAuth();
 
@@ -24,7 +27,7 @@ function WishlistButton({ productId }: { productId: Doc<"products">["_id"] }) {
     e.stopPropagation();
     if (!(await requireAuth("add items to your wishlist"))) return;
     try {
-      const added = await toggle({ productId });
+      const added = await toggle({ productId, ...workspaceArgs });
       toast.success(added ? "Added to wishlist" : "Removed from wishlist");
     } catch {
       toast.error("Sign in to use wishlist");
@@ -47,6 +50,8 @@ function WishlistButton({ productId }: { productId: Doc<"products">["_id"] }) {
 }
 
 export default function ProductCard({ product, className }: ProductCardProps) {
+  const { slug } = useWorkspace();
+  const workspaceArgs = slug ? { workspaceSlug: slug } : {};
   const { addItem } = useGuestCart();
   const { requireAuth } = useRequireAuth();
   const recordCartAddition = useMutation(api.userActivity.recordCartAddition);
@@ -58,7 +63,7 @@ export default function ProductCard({ product, className }: ProductCardProps) {
     try {
       const size = product.sizes[0] ?? "M";
       const color = product.colors[0] ?? "Default";
-      await recordCartAddition({ productId: product._id, quantity: 1, size, color });
+      await recordCartAddition({ productId: product._id, quantity: 1, size, color, ...workspaceArgs });
       addItem(product, 1, size, color);
       toast.success("Added to cart!");
     } catch {
@@ -76,7 +81,7 @@ export default function ProductCard({ product, className }: ProductCardProps) {
       transition={{ duration: 0.25, ease: "easeOut" }}
       className={cn("group relative", className)}
     >
-      <Link to={`/product/${product.slug}`}>
+      <Link to={workspacePath(slug, `/product/${product.slug}`)}>
         {/* Image Container */}
         <div className="relative overflow-hidden rounded-md aspect-[3/4] bg-secondary">
           {product.images[0] ? (
@@ -113,7 +118,7 @@ export default function ProductCard({ product, className }: ProductCardProps) {
           <div className="absolute top-3 right-3 flex flex-col gap-2 translate-x-10 group-hover:translate-x-0 transition-transform duration-300">
             <WishlistButton productId={product._id} />
             <Link
-              to={`/product/${product.slug}`}
+              to={workspacePath(slug, `/product/${product.slug}`)}
               onClick={(e) => e.stopPropagation()}
               className="p-2 rounded-sm bg-card/60 backdrop-blur-md border border-border/50 text-muted-foreground hover:text-accent hover:border-accent/50 transition-all"
             >

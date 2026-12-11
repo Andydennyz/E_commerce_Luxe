@@ -1,0 +1,648 @@
+import { v } from "convex/values";
+import { mutation, query } from "./_generated/server";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
+import type { Doc } from "./_generated/dataModel";
+import { isPlatformAdminUser } from "./adminAccess";
+import {
+  requireWorkspaceAdmin,
+  requireWorkspaceAdminQuery,
+} from "./workspaceAccess";
+
+const workspaceStatus = v.union(
+  v.literal("pending"),
+  v.literal("active"),
+  v.literal("rejected"),
+  v.literal("suspended"),
+);
+
+const workspaceSummary = v.object({
+  _id: v.id("workspaces"),
+  name: v.string(),
+  slug: v.string(),
+  status: workspaceStatus,
+  isDefault: v.boolean(),
+});
+
+function makeSlug(name: string) {
+  return name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 48)
+    .replace(/-$/g, "");
+}
+
+async function getPlatformAdmin(ctx: MutationCtx | QueryCtx) {
+  const identity = await ctx.auth.getUserIdentity();
+  if (!identity) return null;
+  const user = await ctx.db
+    .query("users")
+    .withIndex("by_token", (q) => q.eq("tokenIdentifier", identity.tokenIdentifier))
+    .unique();
+  return isPlatformAdminUser(user, identity.email) ? user : null;
+}
+
+async function ensureWorkspaceOwnerMembership(
+  ctx: MutationCtx,
+  workspace: Doc<"workspaces">,
+) {
+  if (!workspace.createdBy) return;
+  const membership = await ctx.db
+    .query("workspaceMemberships")
+    .withIndex("by_user_and_workspace", (q) =>
+      q.eq("userId", workspace.createdBy!).eq("workspaceId", workspace._id),
+    )
+    .unique();
+  if (!membership) {
+    await ctx.db.insert("workspaceMemberships", {
+      userId: workspace.createdBy,
+      workspaceId: workspace._id,
+      role: "admin",
+    });
+  } else if (membership.role !== "admin") {
+    await ctx.db.patch(membership._id, { role: "admin" });
+  }
+}
+
+export const getBySlug = query({
+  args: { slug: v.string() },
+  returns: v.union(v.null(), workspaceSummary),
+  handler: async (ctx, args) => {
+    const workspace = await ctx.db
+      .query("workspaces")
+      .withIndex("by_slug", (q) => q.eq("slug", args.slug))
+      .unique();
+    if (!workspace) return null;
+    return {
+      _id: workspace._id,
+      name: workspace.name,
+      slug: workspace.slug,
+      status: workspace.status,
+      isDefault: workspace.isDefault ?? false,
+    };
+  },
+});
+
+export const ensureDefault = mutation({
+  args: {},
+  returns: v.id("workspaces"),
+  handler: async (ctx) => {
+    if (!(await getPlatformAdmin(ctx))) {
+      throw new Error("Only platform owners can initialize the PD STORES workspace");
+    }
+    const existing = await ctx.db
+      .query("workspaces")
+      .withIndex("by_slug", (q) => q.eq("slug", "pd-stores"))
+      .unique();
+    if (existing) {
+      if (existing.status !== "active" || existing.isDefault !== true) {
+        await ctx.db.patch(existing._id, {
+          name: "PD STORES",
+          status: "active",
+          isDefault: true,
+        });
+      }
+      return existing._id;
+    }
+
+    return await ctx.db.insert("workspaces", {
+      name: "PD STORES",
+      slug: "pd-stores",
+      status: "active",
+      isDefault: true,
+    });
+  },
+});
+
+export const requestWorkspace = mutation({
+  args: { name: v.string() },
+  returns: v.object({ workspaceId: v.id("workspaces"), slug: v.string() }),
+  handler: async (ctx, args) => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) throw new Error("Sign in to request a workspace");
+
+    const user = await ctx.db
+      .query("users")
+      .withIndex("by_token", (q) => q.eq("tokenIdentifier", identity.tokenIdentifier))
+      .unique();
+    if (!user) throw new Error("Your account profile is not ready yet");
+
+    const name = args.name.trim();
+    const slug = makeSlug(name);
+    if (name.length < 2 || name.length > 60 || slug.length < 2) {
+      throw new Error("Workspace name must be 2–60 characters and include letters or numbers");
+    }
+    if (slug === "pd-stores") {
+      throw new Error("That workspace name is reserved");
+    }
+
+    const existing = await ctx.db
+      .query("workspaces")
+      .withIndex("by_slug", (q) => q.eq("slug", slug))
+      .unique();
+    if (existing) throw new Error("That workspace URL is already taken");
+
+    const workspaceId = await ctx.db.insert("workspaces", {
+      name,
+      slug,
+      status: "pending",
+      createdBy: user._id,
+    });
+    return { workspaceId, slug };
+  },
+});
+
+export const getMyWorkspaces = query({
+  args: {},
+  returns: v.array(workspaceSummary),
+  handler: async (ctx) => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) return [];
+    const user = await ctx.db
+      .query("users")
+      .withIndex("by_token", (q) => q.eq("tokenIdentifier", identity.tokenIdentifier))
+      .unique();
+    if (!user) return [];
+
+    const memberships = await ctx.db
+      .query("workspaceMemberships")
+      .withIndex("by_user", (q) => q.eq("userId", user._id))
+      .take(50);
+    const created = await ctx.db
+      .query("workspaces")
+      .withIndex("by_creator", (q) => q.eq("createdBy", user._id))
+      .take(50);
+    const byId = new Map(
+      [...memberships.map((membership) => membership.workspaceId), ...created.map((item) => item._id)]
+        .map((id) => [id, true] as const),
+    );
+    const workspaces = await Promise.all(
+      [...byId.keys()].map((id) => ctx.db.get(id)),
+    );
+    return workspaces
+      .filter((workspace) => workspace !== null)
+      .map((workspace) => ({
+        _id: workspace._id,
+        name: workspace.name,
+        slug: workspace.slug,
+        status: workspace.status,
+        isDefault: workspace.isDefault ?? false,
+      }));
+  },
+});
+
+export const listForPlatformAdmin = query({
+  args: {},
+  returns: v.array(
+    v.object({
+      ...workspaceSummary.fields,
+      createdBy: v.union(v.id("users"), v.null()),
+      requesterName: v.union(v.string(), v.null()),
+      requesterEmail: v.union(v.string(), v.null()),
+    }),
+  ),
+  handler: async (ctx) => {
+    if (!(await getPlatformAdmin(ctx))) return [];
+
+    const workspaces = await ctx.db.query("workspaces").order("asc").take(100);
+    return await Promise.all(
+      workspaces.map(async (workspace) => {
+        const requester = workspace.createdBy
+          ? await ctx.db.get(workspace.createdBy)
+          : null;
+        return {
+          _id: workspace._id,
+          name: workspace.name,
+          slug: workspace.slug,
+          status: workspace.status,
+          isDefault: workspace.isDefault ?? false,
+          createdBy: workspace.createdBy ?? null,
+          requesterName: requester?.name ?? null,
+          requesterEmail: requester?.email ?? null,
+        };
+      }),
+    );
+  },
+});
+
+export const reviewRequest = mutation({
+  args: {
+    workspaceId: v.id("workspaces"),
+    decision: v.union(v.literal("approve"), v.literal("reject")),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    if (!(await getPlatformAdmin(ctx))) {
+      throw new Error("Only platform admins can review workspace requests");
+    }
+
+    const workspace = await ctx.db.get(args.workspaceId);
+    if (!workspace || workspace.isDefault) {
+      throw new Error("Workspace request not found");
+    }
+    if (workspace.status !== "pending") {
+      throw new Error("This workspace request has already been reviewed");
+    }
+
+    await ctx.db.patch(workspace._id, {
+      status: args.decision === "approve" ? "active" : "rejected",
+      reviewedAt: Date.now(),
+    });
+
+    if (args.decision === "approve") await ensureWorkspaceOwnerMembership(ctx, workspace);
+    return null;
+  },
+});
+
+export const getMyRole = query({
+  args: { workspaceId: v.id("workspaces") },
+  returns: v.object({
+    isPlatformAdmin: v.boolean(),
+    isWorkspaceAdmin: v.boolean(),
+    isWorkspaceStaff: v.boolean(),
+    role: v.union(v.literal("admin"), v.literal("staff"), v.null()),
+  }),
+  handler: async (ctx, args) => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) {
+      return {
+        isPlatformAdmin: false,
+        isWorkspaceAdmin: false,
+        isWorkspaceStaff: false,
+        role: null,
+      };
+    }
+    const user = await ctx.db
+      .query("users")
+      .withIndex("by_token", (q) => q.eq("tokenIdentifier", identity.tokenIdentifier))
+      .unique();
+    const isPlatformAdmin = isPlatformAdminUser(user, identity.email);
+    if (isPlatformAdmin) {
+      return {
+        isPlatformAdmin: true,
+        isWorkspaceAdmin: true,
+        isWorkspaceStaff: false,
+        role: "admin" as const,
+      };
+    }
+    const membership = user
+      ? await ctx.db
+          .query("workspaceMemberships")
+          .withIndex("by_user_and_workspace", (q) =>
+            q.eq("userId", user._id).eq("workspaceId", args.workspaceId),
+          )
+          .unique()
+      : null;
+    const role = membership?.role ?? null;
+    return {
+      isPlatformAdmin: false,
+      isWorkspaceAdmin: role === "admin",
+      isWorkspaceStaff: role === "staff",
+      role,
+    };
+  },
+});
+
+export const isPlatformAdmin = query({
+  args: {},
+  returns: v.boolean(),
+  handler: async (ctx) => (await getPlatformAdmin(ctx)) !== null,
+});
+
+export const setWorkspaceStatus = mutation({
+  args: {
+    workspaceId: v.id("workspaces"),
+    status: v.union(
+      v.literal("active"),
+      v.literal("rejected"),
+      v.literal("suspended"),
+    ),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    if (!(await getPlatformAdmin(ctx))) {
+      throw new Error("Only platform owners can manage workspaces");
+    }
+    const workspace = await ctx.db.get(args.workspaceId);
+    if (!workspace || workspace.isDefault) {
+      throw new Error("Client workspace not found");
+    }
+    await ctx.db.patch(workspace._id, {
+      status: args.status,
+      reviewedAt: Date.now(),
+    });
+    if (args.status === "active") {
+      await ensureWorkspaceOwnerMembership(ctx, workspace);
+    }
+    return null;
+  },
+});
+
+function hashInvitationToken(token: string): Promise<ArrayBuffer> {
+  return crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+}
+
+function bytesToHex(bytes: Uint8Array) {
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export const getWorkspaceTeam = query({
+  args: { workspaceSlug: v.string() },
+  returns: v.object({
+    members: v.array(
+      v.object({
+        membershipId: v.id("workspaceMemberships"),
+        userId: v.id("users"),
+        name: v.union(v.string(), v.null()),
+        email: v.union(v.string(), v.null()),
+        role: v.union(v.literal("admin"), v.literal("staff")),
+      }),
+    ),
+    invitations: v.array(
+      v.object({
+        invitationId: v.id("workspaceInvitations"),
+        email: v.string(),
+        createdAt: v.number(),
+        expiresAt: v.number(),
+      }),
+    ),
+  }),
+  handler: async (ctx, args) => {
+    const { workspace } = await requireWorkspaceAdminQuery(ctx, args.workspaceSlug);
+    const memberships = await ctx.db
+      .query("workspaceMemberships")
+      .withIndex("by_workspace", (q) => q.eq("workspaceId", workspace._id))
+      .take(100);
+    const members = await Promise.all(
+      memberships.map(async (membership) => {
+        const user = await ctx.db.get(membership.userId);
+        return {
+          membershipId: membership._id,
+          userId: membership.userId,
+          name: user?.name ?? null,
+          email: user?.email ?? null,
+          role: membership.role,
+        };
+      }),
+    );
+    const invitations = await ctx.db
+      .query("workspaceInvitations")
+      .withIndex("by_workspace_and_status", (q) =>
+        q.eq("workspaceId", workspace._id).eq("status", "pending"),
+      )
+      .order("desc")
+      .take(100);
+    return {
+      members,
+      invitations: invitations.map((invitation) => ({
+        invitationId: invitation._id,
+        email: invitation.email,
+        createdAt: invitation.createdAt,
+        expiresAt: invitation.expiresAt,
+      })),
+    };
+  },
+});
+
+export const inviteWorkspaceStaff = mutation({
+  args: {
+    workspaceSlug: v.string(),
+    email: v.string(),
+  },
+  returns: v.object({ token: v.string(), expiresAt: v.number() }),
+  handler: async (ctx, args) => {
+    const { workspace, userId } = await requireWorkspaceAdmin(ctx, args.workspaceSlug);
+    const email = args.email.trim().toLowerCase();
+    if (
+      email.length > 254 ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+    ) {
+      throw new Error("Enter a valid email address");
+    }
+    const existingUser = await ctx.db
+      .query("users")
+      .withIndex("by_email", (q) => q.eq("email", email))
+      .first();
+    if (existingUser) {
+      const membership = await ctx.db
+        .query("workspaceMemberships")
+        .withIndex("by_user_and_workspace", (q) =>
+          q.eq("userId", existingUser._id).eq("workspaceId", workspace._id),
+        )
+        .unique();
+      if (membership) throw new Error("This user already belongs to the workspace");
+    }
+    const pending = await ctx.db
+      .query("workspaceInvitations")
+      .withIndex("by_workspace_and_email", (q) =>
+        q.eq("workspaceId", workspace._id).eq("email", email),
+      )
+      .order("desc")
+      .take(20);
+    const now = Date.now();
+    if (pending.some((invitation) =>
+      invitation.status === "pending" && invitation.expiresAt > now
+    )) {
+      throw new Error("A valid invitation has already been sent to this email");
+    }
+
+    const randomBytes = crypto.getRandomValues(new Uint8Array(32));
+    const token = bytesToHex(randomBytes);
+    const tokenHash = bytesToHex(
+      new Uint8Array(await hashInvitationToken(token)),
+    );
+    const expiresAt = now + 7 * 24 * 60 * 60 * 1000;
+    await ctx.db.insert("workspaceInvitations", {
+      workspaceId: workspace._id,
+      email,
+      role: "staff",
+      tokenHash,
+      createdBy: userId,
+      createdAt: now,
+      expiresAt,
+      status: "pending",
+    });
+    return { token, expiresAt };
+  },
+});
+
+export const getInvitationPreview = query({
+  args: { token: v.string(), now: v.number() },
+  returns: v.union(
+    v.null(),
+    v.object({
+      workspaceName: v.string(),
+      email: v.string(),
+      role: v.literal("staff"),
+      expiresAt: v.number(),
+    }),
+  ),
+  handler: async (ctx, args) => {
+    const tokenHash = bytesToHex(
+      new Uint8Array(await hashInvitationToken(args.token)),
+    );
+    const invitation = await ctx.db
+      .query("workspaceInvitations")
+      .withIndex("by_token_hash", (q) => q.eq("tokenHash", tokenHash))
+      .unique();
+    if (
+      !invitation ||
+      invitation.status !== "pending" ||
+      invitation.expiresAt <= args.now
+    ) return null;
+    const workspace = await ctx.db.get(invitation.workspaceId);
+    if (!workspace || workspace.status !== "active") return null;
+    return {
+      workspaceName: workspace.name,
+      email: invitation.email,
+      role: invitation.role,
+      expiresAt: invitation.expiresAt,
+    };
+  },
+});
+
+export const acceptWorkspaceInvitation = mutation({
+  args: { token: v.string() },
+  returns: v.object({ workspaceSlug: v.string(), workspaceName: v.string() }),
+  handler: async (ctx, args) => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity?.email) throw new Error("Sign in with the invited email address");
+    const email = identity.email.trim().toLowerCase();
+    const user = await ctx.db
+      .query("users")
+      .withIndex("by_token", (q) => q.eq("tokenIdentifier", identity.tokenIdentifier))
+      .unique();
+    if (!user) throw new Error("Your account profile is not ready yet");
+
+    const tokenHash = bytesToHex(
+      new Uint8Array(await hashInvitationToken(args.token)),
+    );
+    const invitation = await ctx.db
+      .query("workspaceInvitations")
+      .withIndex("by_token_hash", (q) => q.eq("tokenHash", tokenHash))
+      .unique();
+    if (
+      !invitation ||
+      invitation.status !== "pending" ||
+      invitation.expiresAt <= Date.now()
+    ) {
+      throw new Error("This invitation is invalid, expired, or has been revoked");
+    }
+    if (invitation.email !== email) {
+      throw new Error(`This invitation was sent to ${invitation.email}`);
+    }
+    const workspace = await ctx.db.get(invitation.workspaceId);
+    if (!workspace || workspace.status !== "active") {
+      throw new Error("This workspace is not currently active");
+    }
+    const existingMembership = await ctx.db
+      .query("workspaceMemberships")
+      .withIndex("by_user_and_workspace", (q) =>
+        q.eq("userId", user._id).eq("workspaceId", workspace._id),
+      )
+      .unique();
+    if (existingMembership) throw new Error("You already belong to this workspace");
+
+    const memberships = await ctx.db
+      .query("workspaceMemberships")
+      .withIndex("by_workspace", (q) => q.eq("workspaceId", workspace._id))
+      .take(100);
+    if (memberships.length >= 100) {
+      throw new Error("This workspace has reached its team member limit");
+    }
+    await ctx.db.insert("workspaceMemberships", {
+      workspaceId: workspace._id,
+      userId: user._id,
+      role: "staff",
+    });
+    await ctx.db.patch(invitation._id, {
+      status: "accepted",
+      acceptedAt: Date.now(),
+      acceptedBy: user._id,
+    });
+    return { workspaceSlug: workspace.slug, workspaceName: workspace.name };
+  },
+});
+
+export const revokeWorkspaceInvitation = mutation({
+  args: {
+    workspaceSlug: v.string(),
+    invitationId: v.id("workspaceInvitations"),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { workspace } = await requireWorkspaceAdmin(ctx, args.workspaceSlug);
+    const invitation = await ctx.db.get(args.invitationId);
+    if (
+      !invitation ||
+      invitation.workspaceId !== workspace._id ||
+      invitation.status !== "pending"
+    ) {
+      throw new Error("Pending invitation not found");
+    }
+    await ctx.db.patch(invitation._id, { status: "revoked" });
+    return null;
+  },
+});
+
+async function ensureAnotherWorkspaceAdmin(
+  ctx: MutationCtx,
+  workspaceId: Doc<"workspaces">["_id"],
+) {
+  const memberships = await ctx.db
+    .query("workspaceMemberships")
+    .withIndex("by_workspace", (q) => q.eq("workspaceId", workspaceId))
+    .take(100);
+  if (memberships.filter((membership) => membership.role === "admin").length <= 1) {
+    throw new Error("A workspace must keep at least one admin");
+  }
+}
+
+export const setWorkspaceMemberRole = mutation({
+  args: {
+    workspaceSlug: v.string(),
+    userId: v.id("users"),
+    role: v.union(v.literal("admin"), v.literal("staff")),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { workspace } = await requireWorkspaceAdmin(ctx, args.workspaceSlug);
+    const membership = await ctx.db
+      .query("workspaceMemberships")
+      .withIndex("by_user_and_workspace", (q) =>
+        q.eq("userId", args.userId).eq("workspaceId", workspace._id),
+      )
+      .unique();
+    if (!membership) throw new Error("Workspace member not found");
+    if (membership.role === args.role) return null;
+    if (membership.role === "admin" && args.role === "staff") {
+      await ensureAnotherWorkspaceAdmin(ctx, workspace._id);
+    }
+    await ctx.db.patch(membership._id, { role: args.role });
+    return null;
+  },
+});
+
+export const removeWorkspaceMember = mutation({
+  args: {
+    workspaceSlug: v.string(),
+    userId: v.id("users"),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { workspace } = await requireWorkspaceAdmin(ctx, args.workspaceSlug);
+    const membership = await ctx.db
+      .query("workspaceMemberships")
+      .withIndex("by_user_and_workspace", (q) =>
+        q.eq("userId", args.userId).eq("workspaceId", workspace._id),
+      )
+      .unique();
+    if (!membership) throw new Error("Workspace member not found");
+    if (membership.role === "admin") {
+      await ensureAnotherWorkspaceAdmin(ctx, workspace._id);
+    }
+    await ctx.db.delete(membership._id);
+    return null;
+  },
+});

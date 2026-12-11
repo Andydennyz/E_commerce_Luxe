@@ -10,10 +10,14 @@ import {
   Zap,
   LayoutDashboard,
   UserRound,
+  Store,
+  ShieldCheck,
 } from "lucide-react";
-import { Authenticated } from "convex/react";
+import { Authenticated, useQuery } from "convex/react";
+import { api } from "@/convex/_generated/api.js";
 import { cn } from "@/lib/utils.ts";
 import { useGuestCart } from "@/components/providers/guest-cart.tsx";
+import { useWorkspace, workspacePath } from "@/components/providers/workspace.tsx";
 
 const navLinks = [
   { label: "Home", href: "/" },
@@ -32,6 +36,8 @@ export default function Navbar() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const navigate = useNavigate();
+  const { slug, name } = useWorkspace();
+  const isPlatformAdmin = useQuery(api.workspaces.isPlatformAdmin);
 
   const { items: cartItems } = useGuestCart();
   const cartCount =
@@ -46,7 +52,7 @@ export default function Navbar() {
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
     if (searchQuery.trim()) {
-      navigate(`/search?q=${encodeURIComponent(searchQuery)}`);
+      navigate(workspacePath(slug, `/search?q=${encodeURIComponent(searchQuery)}`));
       setSearchOpen(false);
       setSearchQuery("");
     }
@@ -68,7 +74,7 @@ export default function Navbar() {
         <div className="max-w-7xl mx-auto px-4 md:px-6">
           <div className="flex items-center justify-between h-16 md:h-20">
             {/* Logo */}
-            <Link to="/" className="flex items-center gap-2 group">
+            <Link to={workspacePath(slug, "/")} className="flex items-center gap-2 group">
               <Zap
                 className="w-6 h-6 text-primary group-hover:text-accent transition-colors"
                 fill="currentColor"
@@ -77,7 +83,7 @@ export default function Navbar() {
                 className="text-xl font-black uppercase tracking-[0.2em] bg-gradient-to-r from-primary via-accent to-[oklch(0.72_0.2_330)] bg-clip-text text-transparent"
                 style={{ fontFamily: "Orbitron, sans-serif" }}
               >
-                PD STORES
+                {name}
               </span>
             </Link>
 
@@ -86,7 +92,7 @@ export default function Navbar() {
               {navLinks.map((link) => (
                 <Link
                   key={link.href}
-                  to={link.href}
+                  to={workspacePath(slug, link.href)}
                   className="text-sm uppercase tracking-widest text-muted-foreground hover:text-primary transition-colors duration-200 relative group"
                 >
                   {link.label}
@@ -99,7 +105,7 @@ export default function Navbar() {
             <div className="flex items-center gap-3">
               {/* Search */}
               <Link
-                to="/search"
+                to={workspacePath(slug, "/search")}
                 className="p-2 text-muted-foreground hover:text-primary transition-colors cursor-pointer"
               >
                 <Search className="w-5 h-5" />
@@ -107,7 +113,7 @@ export default function Navbar() {
 
               {/* Cart */}
               <Link
-                to="/wishlist"
+                to={workspacePath(slug, "/wishlist")}
                 className="p-2 text-muted-foreground hover:text-primary transition-colors"
                 title="Wishlist"
                 aria-label="Wishlist"
@@ -116,7 +122,7 @@ export default function Navbar() {
               </Link>
 
               <Link
-                to="/cart"
+                to={workspacePath(slug, "/cart")}
                 className="relative p-2 text-muted-foreground hover:text-primary transition-colors"
               >
                 <ShoppingCart className="w-5 h-5" />
@@ -133,17 +139,35 @@ export default function Navbar() {
 
               <Authenticated>
                 <Link
-                  to="/dashboard"
+                  to={workspacePath(slug, "/dashboard")}
                   className="p-2 text-muted-foreground hover:text-primary transition-colors"
                   title="Your dashboard"
                   aria-label="Your dashboard"
                 >
                   <UserRound className="w-5 h-5" />
                 </Link>
+                <Link
+                  to="/workspaces"
+                  className="p-2 text-muted-foreground hover:text-primary transition-colors"
+                  title="My workspaces"
+                  aria-label="My workspaces"
+                >
+                  <Store className="w-5 h-5" />
+                </Link>
+                {isPlatformAdmin && (
+                  <Link
+                    to="/platform-admin"
+                    className="p-2 text-muted-foreground hover:text-primary transition-colors"
+                    title="Platform owner console"
+                    aria-label="Platform owner console"
+                  >
+                    <ShieldCheck className="w-5 h-5" />
+                  </Link>
+                )}
               </Authenticated>
 
               <Link
-                to="/admin"
+                to={workspacePath(slug, "/admin")}
                 className="p-2 text-muted-foreground hover:text-primary transition-colors"
                 title="Admin Dashboard"
                 aria-label="Admin dashboard"
@@ -168,7 +192,7 @@ export default function Navbar() {
             {navLinks.map((link) => (
               <Link
                 key={link.href}
-                to={link.href}
+                to={workspacePath(slug, link.href)}
                 className="py-1 text-center text-[10px] font-semibold uppercase tracking-wider text-muted-foreground hover:text-primary transition-colors"
               >
                 {link.label}
@@ -190,7 +214,7 @@ export default function Navbar() {
                 {navLinks.map((link) => (
                   <Link
                     key={link.href}
-                    to={link.href}
+                    to={workspacePath(slug, link.href)}
                     onClick={() => setMobileOpen(false)}
                     className="block text-sm uppercase tracking-widest text-muted-foreground hover:text-primary transition-colors py-2"
                   >
@@ -198,13 +222,31 @@ export default function Navbar() {
                   </Link>
                 ))}
                 <Link
-                  to="/admin"
+                  to={workspacePath(slug, "/admin")}
                   onClick={() => setMobileOpen(false)}
                   className="flex items-center gap-2 text-sm uppercase tracking-widest text-muted-foreground hover:text-primary transition-colors py-2"
                 >
                   <LayoutDashboard className="w-4 h-4" />
                   Admin Dashboard
                 </Link>
+                <Link
+                  to="/workspaces"
+                  onClick={() => setMobileOpen(false)}
+                  className="flex items-center gap-2 text-sm uppercase tracking-widest text-muted-foreground hover:text-primary transition-colors py-2"
+                >
+                  <Store className="w-4 h-4" />
+                  My workspaces
+                </Link>
+                {isPlatformAdmin && (
+                  <Link
+                    to="/platform-admin"
+                    onClick={() => setMobileOpen(false)}
+                    className="flex items-center gap-2 text-sm uppercase tracking-widest text-muted-foreground hover:text-primary transition-colors py-2"
+                  >
+                    <ShieldCheck className="w-4 h-4" />
+                    Platform owner console
+                  </Link>
+                )}
               </div>
             </motion.div>
           )}

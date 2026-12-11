@@ -6,6 +6,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { Upload, X, ImageIcon, Loader2, GripVertical } from "lucide-react";
 import { cn } from "@/lib/utils.ts";
 import { toast } from "sonner";
+import { useWorkspace } from "@/components/providers/workspace.tsx";
 
 type Props = {
   /** Current image URLs (may be external URLs from seeded data OR convex storage URLs) */
@@ -15,6 +16,7 @@ type Props = {
 };
 
 export default function AdminImageUploader({ value, onChange, maxImages = 8 }: Props) {
+  const { slug } = useWorkspace();
   const generateUploadUrl = useMutation(api.files.generateUploadUrl);
   const getStorageUrl = useMutation(api.files.getStorageUrl);
 
@@ -39,7 +41,8 @@ export default function AdminImageUploader({ value, onChange, maxImages = 8 }: P
       try {
         for (const file of toUpload) {
           // 1. Get upload URL
-          const uploadUrl = await generateUploadUrl();
+          const workspaceArgs = slug ? { workspaceSlug: slug } : {};
+          const uploadUrl = await generateUploadUrl(workspaceArgs);
           // 2. POST file bytes
           const res = await fetch(uploadUrl, {
             method: "POST",
@@ -49,7 +52,7 @@ export default function AdminImageUploader({ value, onChange, maxImages = 8 }: P
           if (!res.ok) throw new Error(`Upload failed for ${file.name}`);
           const { storageId } = (await res.json()) as { storageId: Id<"_storage"> };
           // 3. Resolve to serving URL
-          const url = await getStorageUrl({ storageId });
+          const url = await getStorageUrl({ storageId, ...workspaceArgs });
           if (url) newUrls.push(url);
         }
         onChange([...value, ...newUrls]);
@@ -62,7 +65,7 @@ export default function AdminImageUploader({ value, onChange, maxImages = 8 }: P
         if (inputRef.current) inputRef.current.value = "";
       }
     },
-    [value, onChange, maxImages, generateUploadUrl, getStorageUrl],
+    [value, onChange, maxImages, generateUploadUrl, getStorageUrl, slug],
   );
 
   const handleFileInput = (e: React.ChangeEvent<HTMLInputElement>) => {

@@ -5,15 +5,36 @@ import { useQuery } from "convex/react";
 import GlassCard from "@/components/glass-card.tsx";
 import { api } from "@/convex/_generated/api.js";
 import { DEFAULT_ABOUT_CONTENT, DEFAULT_TEAM_MEMBERS } from "@/lib/about-defaults.ts";
+import { useWorkspace, workspacePath } from "@/components/providers/workspace.tsx";
 
 export default function AboutPage() {
-  const storedContent = useQuery(api.about.getContent);
-  const storedTeam = useQuery(api.about.listTeamMembers);
+  const { slug, name } = useWorkspace();
+  const workspaceArgs = slug ? { workspaceSlug: slug } : {};
+  const storedContent = useQuery(api.about.getContent, workspaceArgs);
+  const storedTeam = useQuery(api.about.listTeamMembers, workspaceArgs);
   const aboutContent = storedContent?.content;
-  const content = { ...DEFAULT_ABOUT_CONTENT, ...aboutContent };
+  const content = slug
+    ? {
+        ...DEFAULT_ABOUT_CONTENT,
+        heroEyebrow: name,
+        heroTitle: name,
+        heroAccent: "",
+        heroIntro: `Discover what makes ${name} unique.`,
+        storyEyebrow: name,
+        storyTitle: `THE STORY OF ${name.toUpperCase()}`,
+        storyParagraphs: [],
+        stats: [],
+        values: [],
+        ctaTitle: `SHOP ${name.toUpperCase()}`,
+        ctaDescription: `Explore the latest from ${name}.`,
+        ...aboutContent,
+      }
+    : { ...DEFAULT_ABOUT_CONTENT, ...aboutContent };
   const team = storedContent?.teamInitialized
     ? storedTeam ?? []
-    : DEFAULT_TEAM_MEMBERS.map((member, order) => ({ ...member, order }));
+    : slug
+      ? []
+      : DEFAULT_TEAM_MEMBERS.map((member, order) => ({ ...member, order }));
   const valueIcons = [Zap, Shield, RefreshCw, Globe];
 
   return (
@@ -57,7 +78,7 @@ export default function AboutPage() {
             className="mt-8"
           >
             <Link
-              to="/shop"
+              to={workspacePath(slug, "/shop")}
               className="inline-flex items-center gap-2 px-8 py-4 bg-primary text-primary-foreground font-bold uppercase tracking-widest text-sm rounded-sm hover:shadow-[0_0_40px_rgba(168,85,247,0.5)] transition-all"
             >
               Shop Now <ArrowRight className="w-4 h-4" />
@@ -128,7 +149,7 @@ export default function AboutPage() {
             <div className="absolute inset-0 bg-gradient-to-br from-primary/20 to-accent/20 rounded-md blur-xl" />
             <img
               src={aboutContent?.storyImageUrl ?? "https://images.unsplash.com/photo-1558618666-fcd25c85cd64?w=600&h=600&fit=crop"}
-              alt="PD Stores studio"
+              alt={`${name} studio`}
               className="relative w-full aspect-square object-cover rounded-md border border-border/50"
             />
           </motion.div>
@@ -229,7 +250,7 @@ export default function AboutPage() {
             {content.ctaDescription}
           </p>
           <Link
-            to="/shop"
+            to={workspacePath(slug, "/shop")}
             className="inline-flex items-center gap-2 px-10 py-4 bg-primary text-primary-foreground font-bold uppercase tracking-widest text-sm rounded-sm hover:shadow-[0_0_40px_rgba(168,85,247,0.5)] transition-all"
           >
             Shop Now <ArrowRight className="w-4 h-4" />

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, Sparkles } from "lucide-react";
 import NeonButton from "@/components/neon-button.tsx";
+import { useWorkspace, workspacePath } from "@/components/providers/workspace.tsx";
 
 function getISOWeek(date: Date) {
   const thursday = new Date(
@@ -34,6 +35,7 @@ const PARTICLES = Array.from({ length: 16 }, (_, i) => ({
 }));
 
 export default function HeroSection() {
+  const { slug } = useWorkspace();
   const containerRef = useRef<HTMLDivElement>(null);
   const [currentTime, setCurrentTime] = useState(() => new Date());
   const { scrollY } = useScroll();
@@ -144,12 +146,12 @@ export default function HeroSection() {
             transition={{ duration: 0.7, delay: 0.7 }}
             className="flex flex-col sm:flex-row gap-4"
           >
-            <Link to="/shop">
+            <Link to={workspacePath(slug, "/shop")}>
               <NeonButton size="lg" variant="purple">
                 Shop Now <ArrowRight className="w-5 h-5" />
               </NeonButton>
             </Link>
-            <Link to="/shop?new=true">
+            <Link to={workspacePath(slug, "/shop?new=true")}>
               <NeonButton size="lg" variant="ghost">
                 New Arrivals <Sparkles className="w-5 h-5" />
               </NeonButton>

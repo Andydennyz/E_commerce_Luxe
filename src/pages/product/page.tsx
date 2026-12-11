@@ -17,14 +17,17 @@ import { cn } from "@/lib/utils.ts";
 import { useGuestCart } from "@/components/providers/guest-cart.tsx";
 import { useRequireAuth } from "@/hooks/use-require-auth.ts";
 import { SignInButton } from "@/components/ui/signin.tsx";
+import { useWorkspace, workspacePath } from "@/components/providers/workspace.tsx";
 
 export default function ProductPage() {
   const { slug } = useParams<{ slug: string }>();
-  const product = useQuery(api.products.getBySlug, { slug: slug ?? "" });
-  const reviews = useQuery(api.reviews.getProductReviews, product ? { productId: product._id } : "skip");
-  const userReview = useQuery(api.reviews.getUserReview, product ? { productId: product._id } : "skip");
-  const related = useQuery(api.products.getRelated, product ? { categoryId: product.categoryId, excludeId: product._id } : "skip");
-  const isWishlisted = useQuery(api.wishlist.isInWishlist, product ? { productId: product._id } : "skip");
+  const { slug: workspaceSlug } = useWorkspace();
+  const workspaceArgs = workspaceSlug ? { workspaceSlug } : {};
+  const product = useQuery(api.products.getBySlug, { slug: slug ?? "", ...workspaceArgs });
+  const reviews = useQuery(api.reviews.getProductReviews, product ? { productId: product._id, ...workspaceArgs } : "skip");
+  const userReview = useQuery(api.reviews.getUserReview, product ? { productId: product._id, ...workspaceArgs } : "skip");
+  const related = useQuery(api.products.getRelated, product ? { categoryId: product.categoryId, excludeId: product._id, ...workspaceArgs } : "skip");
+  const isWishlisted = useQuery(api.wishlist.isInWishlist, product ? { productId: product._id, ...workspaceArgs } : "skip");
 
   const { addItem } = useGuestCart();
   const { requireAuth } = useRequireAuth();
@@ -72,7 +75,7 @@ export default function ProductPage() {
       <div className="pt-24 flex items-center justify-center min-h-screen">
         <div className="text-center space-y-4">
           <h1 className="text-2xl font-bold">Product not found</h1>
-          <Link to="/shop"><NeonButton>Back to Shop</NeonButton></Link>
+          <Link to={workspacePath(workspaceSlug, "/shop")}><NeonButton>Back to Shop</NeonButton></Link>
         </div>
       </div>
     );
@@ -94,6 +97,7 @@ export default function ProductPage() {
           quantity,
           size: "Custom",
           color: "Custom",
+          ...workspaceArgs,
         });
         addItem(product, quantity, "Custom", "Custom", attributes);
       } else {
@@ -104,6 +108,7 @@ export default function ProductPage() {
           quantity,
           size: selectedSize ?? "N/A",
           color: selectedColor ?? "N/A",
+          ...workspaceArgs,
         });
         addItem(product, quantity, selectedSize ?? "N/A", selectedColor ?? "N/A");
       }
@@ -116,7 +121,7 @@ export default function ProductPage() {
   const handleWishlist = async () => {
     if (!(await requireAuth("add items to your wishlist"))) return;
     try {
-      const added = await toggleWishlist({ productId: product._id });
+      const added = await toggleWishlist({ productId: product._id, ...workspaceArgs });
       toast.success(added ? "Added to wishlist" : "Removed from wishlist");
     } catch { toast.error("Sign in to use wishlist"); }
   };
@@ -126,7 +131,7 @@ export default function ProductPage() {
     if (!reviewTitle.trim() || !reviewBody.trim()) { toast.error("Please fill in all review fields"); return; }
     setSubmittingReview(true);
     try {
-      await addReview({ productId: product._id, rating: reviewRating, title: reviewTitle, body: reviewBody });
+      await addReview({ productId: product._id, rating: reviewRating, title: reviewTitle, body: reviewBody, ...workspaceArgs });
       toast.success("Review submitted!");
       setReviewTitle("");
       setReviewBody("");
@@ -155,7 +160,7 @@ export default function ProductPage() {
       <div className="max-w-7xl mx-auto px-4 md:px-6 py-8">
         {/* Breadcrumb */}
         <div className="flex items-center justify-between mb-8">
-          <Link to="/shop" className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-primary transition-colors">
+          <Link to={workspacePath(workspaceSlug, "/shop")} className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-primary transition-colors">
             <ArrowLeft className="w-4 h-4" /> Back to Shop
           </Link>
           <button onClick={handleShare} className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-primary transition-colors cursor-pointer">

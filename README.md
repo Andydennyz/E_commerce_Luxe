@@ -14,6 +14,10 @@ The React Compiler is enabled on this template. See [this documentation](https:/
 Note: This will impact Vite dev & build performances.
 You can also try [the experimental native React Compiler support in plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react/README.md#rust-react-compiler) by using `compiler: true` in the plugin options instead of using the Babel plugin.
 
+## Store workspaces
+
+PD STORES remains the storefront at the root URL, with its existing data and `/admin` panel preserved. Signed-in users can request a named workspace at `/workspaces`; the separate platform-owner console at `/platform-admin` reviews requests and manages client workspace status. Access to that console is restricted to `andywesonga@gmail.com` and `khaliddina688@gmail.com`. Approved storefronts use `/store/<workspace-slug>`, and each workspace admin panel is at `/store/<workspace-slug>/admin`. Workspace admins manage staff from the Team tab; staff join through email-bound links at `/workspace-invite/<token>` and can manage catalog and content only.
+
 ## Expanding the ESLint configuration
 
 If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:

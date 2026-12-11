@@ -21,6 +21,7 @@ import { toast } from "sonner";
 import GlassCard from "@/components/glass-card.tsx";
 import NeonButton from "@/components/neon-button.tsx";
 import type { Doc } from "@/convex/_generated/dataModel.d.ts";
+import { useWorkspace } from "@/components/providers/workspace.tsx";
 
 /* ─── Upload dropzone ─────────────────────────────────────────── */
 type UploadZoneProps = {
@@ -28,6 +29,7 @@ type UploadZoneProps = {
 };
 
 function VideoUploadZone({ onUploaded }: UploadZoneProps) {
+  const { slug } = useWorkspace();
   const generateUrl = useMutation(api.files.generateVideoUploadUrl);
   const getUrl = useMutation(api.files.getStorageUrl);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -44,7 +46,8 @@ function VideoUploadZone({ onUploaded }: UploadZoneProps) {
       setUploading(true);
       setProgress(0);
       try {
-        const uploadUrl = await generateUrl();
+        const workspaceArgs = slug ? { workspaceSlug: slug } : {};
+        const uploadUrl = await generateUrl(workspaceArgs);
         // Upload with XHR so we can track progress
         const storageId = await new Promise<Id<"_storage">>((resolve, reject) => {
           const xhr = new XMLHttpRequest();
@@ -64,7 +67,7 @@ function VideoUploadZone({ onUploaded }: UploadZoneProps) {
           xhr.setRequestHeader("Content-Type", file.type);
           xhr.send(file);
         });
-        const url = await getUrl({ storageId });
+        const url = await getUrl({ storageId, ...workspaceArgs });
         if (!url) throw new Error("Could not resolve URL");
         onUploaded(storageId, url);
         toast.success("Video uploaded successfully");
@@ -77,7 +80,7 @@ function VideoUploadZone({ onUploaded }: UploadZoneProps) {
         if (inputRef.current) inputRef.current.value = "";
       }
     },
-    [generateUrl, getUrl, onUploaded],
+    [generateUrl, getUrl, onUploaded, slug],
   );
 
   const handleInput = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -255,6 +258,8 @@ type FormProps = {
 };
 
 function VideoForm({ products, editing, onClose }: FormProps) {
+  const { slug } = useWorkspace();
+  const workspaceArgs = slug ? { workspaceSlug: slug } : {};
   const addVideo = useMutation(api.lookbook.addVideo);
   const updateVideo = useMutation(api.lookbook.updateVideo);
 
@@ -288,6 +293,7 @@ function VideoForm({ products, editing, onClose }: FormProps) {
           title: title.trim(),
           description: description.trim() || undefined,
           productIds: selectedProductIds,
+          ...workspaceArgs,
           active: editing.active,
         });
         toast.success("Video updated");
@@ -298,6 +304,7 @@ function VideoForm({ products, editing, onClose }: FormProps) {
           storageId: uploadedStorageId!,
           url: uploadedUrl!,
           productIds: selectedProductIds,
+          ...workspaceArgs,
         });
         toast.success("Video added to lookbook");
       }
@@ -444,8 +451,10 @@ function VideoForm({ products, editing, onClose }: FormProps) {
 
 /* ─── Main Videos Tab ─────────────────────────────────────────── */
 export default function VideosTab() {
-  const videos = useQuery(api.lookbook.listAll);
-  const productNames = useQuery(api.products.getAllNames);
+  const { slug } = useWorkspace();
+  const workspaceArgs = slug ? { workspaceSlug: slug } : {};
+  const videos = useQuery(api.lookbook.listAll, workspaceArgs);
+  const productNames = useQuery(api.products.getAllNames, workspaceArgs);
   const toggleActive = useMutation(api.lookbook.toggleActive);
   const deleteVideo = useMutation(api.lookbook.deleteVideo);
 
@@ -457,7 +466,7 @@ export default function VideosTab() {
   const handleDelete = async (id: Id<"lookbookVideos">) => {
     if (!confirm("Delete this video? This cannot be undone.")) return;
     try {
-      await deleteVideo({ id });
+      await deleteVideo({ id, ...workspaceArgs });
       toast.success("Video deleted");
     } catch {
       toast.error("Failed to delete video");
@@ -466,7 +475,7 @@ export default function VideosTab() {
 
   const handleToggle = async (id: Id<"lookbookVideos">, active: boolean) => {
     try {
-      await toggleActive({ id, active });
+      await toggleActive({ id, active, ...workspaceArgs });
       toast.success(active ? "Video is now live" : "Video hidden");
     } catch {
       toast.error("Failed to update video");

@@ -4,9 +4,11 @@ import { api } from "@/convex/_generated/api.js";
 import { Video } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import NeonButton from "@/components/neon-button.tsx";
+import { useWorkspace, workspacePath } from "@/components/providers/workspace.tsx";
 
 export default function LookbookPage() {
-  const videos = useQuery(api.lookbook.listActive);
+  const { slug } = useWorkspace();
+  const videos = useQuery(api.lookbook.listActive, slug ? { workspaceSlug: slug } : {});
 
   return (
     <div className="pt-24 min-h-screen">
@@ -34,7 +36,7 @@ export default function LookbookPage() {
             <p className="text-sm text-muted-foreground mb-6">
               Check back soon for the latest looks.
             </p>
-            <Link to="/shop">
+            <Link to={workspacePath(slug, "/shop")}>
               <NeonButton>Explore the Shop</NeonButton>
             </Link>
           </div>

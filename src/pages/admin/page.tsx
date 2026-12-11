@@ -29,6 +29,8 @@ import {
   LogOut,
   Gift,
   Globe,
+  Copy,
+  UserPlus,
 } from "lucide-react";
 import { cn } from "@/lib/utils.ts";
 import NeonButton from "@/components/neon-button.tsx";
@@ -45,8 +47,9 @@ import {
 import AdminImageUploader from "@/components/admin-image-uploader.tsx";
 import VideosTab from "./_components/videos-tab.tsx";
 import AboutSocialsTab from "./_components/about-socials-tab.tsx";
+import { useWorkspace, workspacePath } from "@/components/providers/workspace.tsx";
 
-type AdminTab = "dashboard" | "orders" | "products" | "users" | "categories" | "videos" | "referrals" | "about";
+type AdminTab = "dashboard" | "orders" | "products" | "users" | "categories" | "videos" | "referrals" | "about" | "team";
 
 const ORDER_STATUSES = [
   "pending",
@@ -68,17 +71,32 @@ const STATUS_COLORS: Record<string, string> = {
 
 function AdminGuard({ children }: { children: React.ReactNode }) {
   const user = useQuery(api.users.getCurrentUser);
+  const { slug, workspace } = useWorkspace();
+  const workspaceRole = useQuery(
+    api.workspaces.getMyRole,
+    slug && workspace ? { workspaceId: workspace._id } : "skip",
+  );
   const unauthorizedAlertShown = useRef(false);
 
   useEffect(() => {
-    if (user && user.role !== "admin" && !unauthorizedAlertShown.current) {
+    const authorized = slug
+      ? workspaceRole
+        ? workspaceRole.isWorkspaceAdmin || workspaceRole.isWorkspaceStaff
+        : undefined
+      : user?.role === "admin";
+    if (authorized === false && !unauthorizedAlertShown.current) {
       unauthorizedAlertShown.current = true;
       toast.error("You are not authorized to access the admin page.");
     }
-  }, [user]);
+  }, [slug, user, workspaceRole]);
 
-  if (user === undefined) return <Skeleton className="h-64 w-full" />;
-  if (!user || user.role !== "admin") {
+  if (user === undefined || (slug && workspaceRole === undefined)) {
+    return <Skeleton className="h-64 w-full" />;
+  }
+  const authorized = slug
+    ? workspaceRole?.isWorkspaceAdmin || workspaceRole?.isWorkspaceStaff
+    : user?.role === "admin";
+  if (!authorized) {
     return (
       <div className="text-center py-20" role="alert">
         <div className="w-16 h-16 rounded-full bg-destructive/10 border border-destructive/30 flex items-center justify-center mx-auto mb-4">
@@ -86,6 +104,10 @@ function AdminGuard({ children }: { children: React.ReactNode }) {
         </div>
         <p className="text-xl font-bold mb-2">Not Authorized</p>
         <p className="text-muted-foreground">This email is not authorized to access the admin page.</p>
+        <SignInButton
+          className="mt-4"
+          signOutText="Sign out / switch account"
+        />
       </div>
     );
   }
@@ -94,7 +116,9 @@ function AdminGuard({ children }: { children: React.ReactNode }) {
 
 /* ─── DASHBOARD TAB ─────────────────────────────────────────── */
 function DashboardTab() {
-  const stats = useQuery(api.orders.getAdminStats);
+  const { slug } = useWorkspace();
+  const workspaceArgs = slug ? { workspaceSlug: slug } : {};
+  const stats = useQuery(api.orders.getAdminStats, workspaceArgs);
   const forceSeed = useMutation(api.seed.forceSeedData);
   const [seeding, setSeeding] = useState(false);
 
@@ -148,7 +172,7 @@ function DashboardTab() {
       </div>
 
       {/* Revenue Chart */}
-      <GlassCard className="p-6">
+      {!slug && <GlassCard className="p-6">
         <h3 className="font-black uppercase tracking-widest text-sm mb-5 flex items-center gap-2">
           <BarChart3 className="w-4 h-4 text-primary" /> Revenue — Last 6 Months
         </h3>
@@ -164,10 +188,10 @@ function DashboardTab() {
             <Bar dataKey="revenue" fill="hsl(var(--primary))" radius={[3, 3, 0, 0]} />
           </BarChart>
         </ResponsiveContainer>
-      </GlassCard>
+      </GlassCard>}
 
       {/* Order Status Breakdown */}
-      <GlassCard className="p-6">
+      {!slug && <GlassCard className="p-6">
         <h3 className="font-black uppercase tracking-widest text-sm mb-5">Order Status Breakdown</h3>
         <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
           {ORDER_STATUSES.map((s) => (
@@ -179,10 +203,10 @@ function DashboardTab() {
             </div>
           ))}
         </div>
-      </GlassCard>
+      </GlassCard>}
 
       {/* Demo Data */}
-      <GlassCard className="p-6">
+      {!slug && <GlassCard className="p-6">
         <h3 className="font-black uppercase tracking-widest text-sm mb-3 flex items-center gap-2">
           <Package className="w-4 h-4 text-primary" /> Demo Data
         </h3>
@@ -190,14 +214,16 @@ function DashboardTab() {
         <NeonButton variant="purple" size="sm" onClick={handleRestoreDemoData} disabled={seeding}>
           {seeding ? "Restoring..." : "Restore Demo Products"}
         </NeonButton>
-      </GlassCard>
+      </GlassCard>}
     </div>
   );
 }
 
 /* ─── ORDERS TAB ─────────────────────────────────────────────── */
 function OrdersTab() {
-  const orders = useQuery(api.orders.getAllOrders);
+  const { slug } = useWorkspace();
+  const workspaceArgs = slug ? { workspaceSlug: slug } : {};
+  const orders = useQuery(api.orders.getAllOrders, workspaceArgs);
   const updateStatus = useMutation(api.orders.updateOrderStatus);
   const [search, setSearch] = useState("");
   const [filterStatus, setFilterStatus] = useState<string>("all");
@@ -277,7 +303,7 @@ function OrdersTab() {
                     value={order.status}
                     onChange={async (e) => {
                       try {
-                        await updateStatus({ orderId: order._id, status: e.target.value as typeof ORDER_STATUSES[number] });
+                        await updateStatus({ orderId: order._id, status: e.target.value as typeof ORDER_STATUSES[number], ...workspaceArgs });
                         toast.success("Status updated");
                       } catch { toast.error("Failed to update"); }
                     }}
@@ -299,10 +325,12 @@ function OrdersTab() {
 type EditingProduct = Doc<"products"> | null;
 
 function ProductsTab() {
-  const { results, status, loadMore } = usePaginatedQuery(api.products.list, {}, { initialNumItems: 12 });
+  const { slug } = useWorkspace();
+  const workspaceArgs = slug ? { workspaceSlug: slug } : {};
+  const { results, status, loadMore } = usePaginatedQuery(api.products.list, workspaceArgs, { initialNumItems: 12 });
   const removeProduct = useMutation(api.products.remove);
   const updateProduct = useMutation(api.products.update);
-  const categories = useQuery(api.categories.list);
+  const categories = useQuery(api.categories.list, workspaceArgs);
   const [editingProduct, setEditingProduct] = useState<EditingProduct>(null);
   const [search, setSearch] = useState("");
 
@@ -356,7 +384,7 @@ function ProductsTab() {
                 <button
                   onClick={async () => {
                     if (!confirm("Delete this product?")) return;
-                    try { await removeProduct({ id: product._id }); toast.success("Product deleted"); }
+                    try { await removeProduct({ id: product._id, ...workspaceArgs }); toast.success("Product deleted"); }
                     catch { toast.error("Failed to delete"); }
                   }}
                   className="flex items-center gap-1 px-3 py-1.5 text-xs text-destructive border border-destructive/30 rounded-sm hover:bg-destructive/10 transition-all cursor-pointer"
@@ -396,7 +424,7 @@ function ProductsTab() {
                   categories={categories ?? []}
                   onSave={async (fields) => {
                     try {
-                      await updateProduct({ id: editingProduct._id, ...fields });
+                      await updateProduct({ id: editingProduct._id, ...fields, ...workspaceArgs });
                       toast.success("Product updated!");
                       setEditingProduct(null);
                     } catch { toast.error("Failed to update"); }
@@ -520,6 +548,7 @@ function EditProductForm({
 }
 
 function AddProductForm({ categories }: { categories: Doc<"categories">[] }) {
+  const { slug } = useWorkspace();
   const createProduct = useMutation(api.products.create);
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -562,6 +591,7 @@ function AddProductForm({ categories }: { categories: Doc<"categories">[] }) {
         trending: form.trending,
         newArrival: form.newArrival,
         tags: form.tags.split(",").map((s) => s.trim()).filter(Boolean),
+        ...(slug ? { workspaceSlug: slug } : {}),
       });
       toast.success("Product created!");
       setOpen(false);
@@ -658,7 +688,9 @@ function AddProductForm({ categories }: { categories: Doc<"categories">[] }) {
 
 /* ─── CATEGORIES TAB ─────────────────────────────────────────── */
 function CategoriesTab() {
-  const categories = useQuery(api.categories.list);
+  const { slug } = useWorkspace();
+  const workspaceArgs = slug ? { workspaceSlug: slug } : {};
+  const categories = useQuery(api.categories.list, workspaceArgs);
   const createCategory = useMutation(api.categories.create);
   const updateCategory = useMutation(api.categories.update);
   const removeCategory = useMutation(api.categories.remove);
@@ -699,12 +731,14 @@ function CategoriesTab() {
           id: editingCategory._id,
           ...categoryFields,
           description: form.description.trim() || null,
+          ...workspaceArgs,
         });
         toast.success("Category updated!");
       } else {
         await createCategory({
           ...categoryFields,
           description: form.description.trim() || undefined,
+          ...workspaceArgs,
         });
         toast.success("Category created!");
       }
@@ -845,7 +879,7 @@ function CategoriesTab() {
                   <button
                     onClick={async () => {
                       if (!confirm("Delete this category?")) return;
-                      try { await removeCategory({ id: cat._id }); toast.success("Category deleted"); }
+                      try { await removeCategory({ id: cat._id, ...workspaceArgs }); toast.success("Category deleted"); }
                       catch { toast.error("Failed to delete"); }
                     }}
                     className="flex items-center gap-1 px-3 py-1.5 text-xs text-destructive border border-destructive/30 rounded-sm hover:bg-destructive/10 transition-all cursor-pointer"
@@ -935,9 +969,10 @@ function UsersTab() {
 }
 
 function ReferralsTab() {
+  const { slug } = useWorkspace();
   const redemptions = usePaginatedQuery(
     api.referrals.listAdminRedemptions,
-    {},
+    slug ? { workspaceSlug: slug } : {},
     { initialNumItems: 20 },
   );
 
@@ -1012,21 +1047,221 @@ function ReferralsTab() {
   );
 }
 
+function WorkspaceTeamTab() {
+  const { slug } = useWorkspace();
+  const team = useQuery(
+    api.workspaces.getWorkspaceTeam,
+    slug ? { workspaceSlug: slug } : "skip",
+  );
+  const inviteStaff = useMutation(api.workspaces.inviteWorkspaceStaff);
+  const revokeInvitation = useMutation(api.workspaces.revokeWorkspaceInvitation);
+  const setMemberRole = useMutation(api.workspaces.setWorkspaceMemberRole);
+  const removeMember = useMutation(api.workspaces.removeWorkspaceMember);
+  const [email, setEmail] = useState("");
+  const [inviteUrl, setInviteUrl] = useState("");
+  const [working, setWorking] = useState(false);
+
+  const createInvite = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!slug) return;
+    setWorking(true);
+    try {
+      const invitation = await inviteStaff({ workspaceSlug: slug, email });
+      const url = `${window.location.origin}/workspace-invite/${invitation.token}`;
+      setInviteUrl(url);
+      setEmail("");
+      try {
+        await navigator.clipboard.writeText(url);
+        toast.success("Staff invite link copied");
+      } catch {
+        toast.success("Invite created. Copy the link below to share it.");
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Unable to create invitation");
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  const copyInvite = async () => {
+    try {
+      await navigator.clipboard.writeText(inviteUrl);
+      toast.success("Invite link copied");
+    } catch {
+      toast.error("Clipboard access failed. Select and copy the link manually.");
+    }
+  };
+
+  const updateRole = async (userId: Id<"users">, role: "admin" | "staff") => {
+    if (!slug) return;
+    try {
+      await setMemberRole({ workspaceSlug: slug, userId, role });
+      toast.success(role === "admin" ? "Member promoted to admin" : "Member changed to staff");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Unable to update member role");
+    }
+  };
+
+  const remove = async (userId: Id<"users">) => {
+    if (!slug || !window.confirm("Remove this member from the workspace?")) return;
+    try {
+      await removeMember({ workspaceSlug: slug, userId });
+      toast.success("Member removed");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Unable to remove member");
+    }
+  };
+
+  const revoke = async (invitationId: Id<"workspaceInvitations">) => {
+    if (!slug) return;
+    try {
+      await revokeInvitation({ workspaceSlug: slug, invitationId });
+      toast.success("Invitation revoked");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Unable to revoke invitation");
+    }
+  };
+
+  if (team === undefined) return <Skeleton className="h-48 w-full" />;
+
+  return (
+    <div className="space-y-6">
+      <GlassCard className="p-5 space-y-4">
+        <div>
+          <h3 className="font-bold">Invite workspace staff</h3>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Staff can manage products, categories, videos, and About content. They cannot manage orders or team access.
+          </p>
+        </div>
+        <form onSubmit={(event) => void createInvite(event)} className="flex flex-col sm:flex-row gap-3">
+          <input
+            type="email"
+            required
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            placeholder="staff@example.com"
+            className="flex-1 bg-secondary border border-border rounded-sm px-4 py-2.5 text-sm outline-none focus:border-primary"
+          />
+          <button
+            type="submit"
+            disabled={working}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-primary text-primary-foreground rounded-sm text-xs font-bold uppercase tracking-widest disabled:opacity-50"
+          >
+            <UserPlus className="w-4 h-4" /> {working ? "Creating..." : "Create invite"}
+          </button>
+        </form>
+        {inviteUrl && (
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              readOnly
+              value={inviteUrl}
+              aria-label="Staff invitation link"
+              className="flex-1 bg-secondary border border-border rounded-sm px-3 py-2 text-xs"
+            />
+            <button type="button" onClick={() => void copyInvite()} className="inline-flex items-center justify-center gap-2 px-3 py-2 border border-border rounded-sm text-xs">
+              <Copy className="w-3.5 h-3.5" /> Copy link
+            </button>
+          </div>
+        )}
+      </GlassCard>
+
+      <section className="space-y-3">
+        <h3 className="text-sm font-bold uppercase tracking-widest">Workspace members</h3>
+        {team.members.map((member) => (
+          <GlassCard key={member.membershipId} className="p-4 flex flex-col sm:flex-row sm:items-center gap-3">
+            <div className="flex-1 min-w-0">
+              <p className="font-semibold">{member.name ?? member.email ?? "Workspace member"}</p>
+              <p className="text-xs text-muted-foreground">{member.email ?? "No email available"}</p>
+            </div>
+            <span className="px-2.5 py-1 text-xs uppercase tracking-widest border border-border rounded-sm">{member.role}</span>
+            <button
+              type="button"
+              onClick={() => void updateRole(member.userId, member.role === "admin" ? "staff" : "admin")}
+              className="px-3 py-2 border border-primary/30 text-primary rounded-sm text-xs uppercase tracking-wider"
+            >
+              Make {member.role === "admin" ? "staff" : "admin"}
+            </button>
+            <button
+              type="button"
+              onClick={() => void remove(member.userId)}
+              className="px-3 py-2 border border-destructive/30 text-destructive rounded-sm text-xs uppercase tracking-wider"
+            >
+              Remove
+            </button>
+          </GlassCard>
+        ))}
+      </section>
+
+      <section className="space-y-3">
+        <h3 className="text-sm font-bold uppercase tracking-widest">Pending invitations</h3>
+        {team.invitations.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No pending invitations.</p>
+        ) : team.invitations.map((invitation) => (
+          <GlassCard key={invitation.invitationId} className="p-4 flex flex-col sm:flex-row sm:items-center gap-3">
+            <div className="flex-1">
+              <p className="font-semibold">{invitation.email}</p>
+              <p className="text-xs text-muted-foreground">
+                Expires {new Date(invitation.expiresAt).toLocaleDateString()}
+                {invitation.expiresAt <= Date.now() ? " · expired" : ""}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void revoke(invitation.invitationId)}
+              className="px-3 py-2 border border-destructive/30 text-destructive rounded-sm text-xs uppercase tracking-wider"
+            >
+              Revoke
+            </button>
+          </GlassCard>
+        ))}
+      </section>
+    </div>
+  );
+}
+
 /* ─── MAIN ADMIN ─────────────────────────────────────────────── */
 function AdminContent() {
   const [activeTab, setActiveTab] = useState<AdminTab>("dashboard");
   const { signout } = useAuth();
+  const { slug, workspace } = useWorkspace();
+  const user = useQuery(api.users.getCurrentUser);
+  const workspaceRole = useQuery(
+    api.workspaces.getMyRole,
+    slug && workspace ? { workspaceId: workspace._id } : "skip",
+  );
+  const isWorkspaceStaff = Boolean(slug && workspaceRole?.role === "staff");
 
-  const tabs: { id: AdminTab; label: string; icon: typeof LayoutDashboard }[] = [
+  useEffect(() => {
+    if (
+      isWorkspaceStaff &&
+      !["products", "categories", "videos", "about"].includes(activeTab)
+    ) {
+      setActiveTab("products");
+    } else if (slug && activeTab === "users") {
+      setActiveTab("dashboard");
+    }
+  }, [activeTab, isWorkspaceStaff, slug]);
+
+  const allWorkspaceTabs: { id: AdminTab; label: string; icon: typeof LayoutDashboard }[] = [
     { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
     { id: "orders", label: "Orders", icon: ShoppingBag },
     { id: "products", label: "Products", icon: Package },
     { id: "categories", label: "Categories", icon: Tag },
     { id: "videos", label: "Videos", icon: Video },
     { id: "about", label: "About & Socials", icon: Globe },
-    { id: "users", label: "Users", icon: Users },
     { id: "referrals", label: "Referrals", icon: Gift },
   ];
+  const tabs = isWorkspaceStaff
+    ? allWorkspaceTabs.filter(({ id }) =>
+        ["products", "categories", "videos", "about"].includes(id),
+      )
+    : [
+        ...allWorkspaceTabs,
+        ...(slug ? [{ id: "team" as const, label: "Team", icon: Users }] : []),
+        ...(!slug && user?.role === "admin"
+          ? [{ id: "users" as const, label: "Users", icon: Users }]
+          : []),
+      ];
 
   const handleSignOut = async () => {
     await signout();
@@ -1077,14 +1312,15 @@ function AdminContent() {
             exit={{ opacity: 0, y: -10 }}
             transition={{ duration: 0.2 }}
           >
-            {activeTab === "dashboard" && <DashboardTab />}
-            {activeTab === "orders" && <OrdersTab />}
+            {activeTab === "dashboard" && !isWorkspaceStaff && <DashboardTab />}
+            {activeTab === "orders" && !isWorkspaceStaff && <OrdersTab />}
             {activeTab === "products" && <ProductsTab />}
             {activeTab === "categories" && <CategoriesTab />}
             {activeTab === "videos" && <VideosTab />}
             {activeTab === "about" && <AboutSocialsTab />}
-            {activeTab === "users" && <UsersTab />}
-            {activeTab === "referrals" && <ReferralsTab />}
+            {activeTab === "referrals" && !isWorkspaceStaff && <ReferralsTab />}
+            {activeTab === "team" && slug && !isWorkspaceStaff && <WorkspaceTeamTab />}
+            {activeTab === "users" && !slug && <UsersTab />}
           </motion.div>
         </AnimatePresence>
       </div>

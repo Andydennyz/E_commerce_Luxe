@@ -11,18 +11,72 @@ export default defineSchema({
     phone: v.optional(v.string()),
   })
     .index("by_token", ["tokenIdentifier"])
+    .index("by_email", ["email"])
     .index("by_role", ["role"]),
 
+  workspaces: defineTable({
+    name: v.string(),
+    slug: v.string(),
+    status: v.union(
+      v.literal("pending"),
+      v.literal("active"),
+      v.literal("rejected"),
+      v.literal("suspended"),
+    ),
+    createdBy: v.optional(v.id("users")),
+    isDefault: v.optional(v.boolean()),
+    reviewedAt: v.optional(v.number()),
+  })
+    .index("by_slug", ["slug"])
+    .index("by_status", ["status"])
+    .index("by_creator", ["createdBy"]),
+
+  workspaceMemberships: defineTable({
+    workspaceId: v.id("workspaces"),
+    userId: v.id("users"),
+    role: v.union(v.literal("admin"), v.literal("staff")),
+  })
+    .index("by_workspace", ["workspaceId"])
+    .index("by_user", ["userId"])
+    .index("by_user_and_workspace", ["userId", "workspaceId"]),
+
+  workspaceInvitations: defineTable({
+    workspaceId: v.id("workspaces"),
+    email: v.string(),
+    role: v.literal("staff"),
+    tokenHash: v.string(),
+    createdBy: v.id("users"),
+    createdAt: v.number(),
+    expiresAt: v.number(),
+    status: v.union(
+      v.literal("pending"),
+      v.literal("accepted"),
+      v.literal("revoked"),
+    ),
+    acceptedAt: v.optional(v.number()),
+    acceptedBy: v.optional(v.id("users")),
+  })
+    .index("by_token_hash", ["tokenHash"])
+    .index("by_workspace", ["workspaceId"])
+    .index("by_workspace_and_email", ["workspaceId", "email"])
+    .index("by_workspace_and_status", ["workspaceId", "status"]),
+
   categories: defineTable({
+    workspaceId: v.optional(v.id("workspaces")),
     name: v.string(),
     slug: v.string(),
     description: v.optional(v.string()),
     image: v.optional(v.string()),
     images: v.optional(v.array(v.string())),
     featured: v.boolean(),
-  }).index("by_slug", ["slug"]),
+  })
+    .index("by_slug", ["slug"])
+    .index("by_workspace", ["workspaceId"])
+    .index("by_workspace_and_slug", ["workspaceId", "slug"])
+    .index("by_workspace_and_featured", ["workspaceId", "featured"]),
 
   products: defineTable({
+    workspaceId: v.optional(v.id("workspaces")),
     name: v.string(),
     slug: v.string(),
     description: v.string(),
@@ -44,9 +98,16 @@ export default defineSchema({
     .index("by_category", ["categoryId"])
     .index("by_featured", ["featured"])
     .index("by_trending", ["trending"])
-    .index("by_new_arrival", ["newArrival"]),
+    .index("by_new_arrival", ["newArrival"])
+    .index("by_workspace", ["workspaceId"])
+    .index("by_workspace_and_slug", ["workspaceId", "slug"])
+    .index("by_workspace_and_category", ["workspaceId", "categoryId"])
+    .index("by_workspace_and_featured", ["workspaceId", "featured"])
+    .index("by_workspace_and_trending", ["workspaceId", "trending"])
+    .index("by_workspace_and_new_arrival", ["workspaceId", "newArrival"]),
 
   reviews: defineTable({
+    workspaceId: v.optional(v.id("workspaces")),
     productId: v.id("products"),
     userId: v.id("users"),
     rating: v.number(),
@@ -54,16 +115,22 @@ export default defineSchema({
     body: v.string(),
   })
     .index("by_product", ["productId"])
-    .index("by_user", ["userId"]),
+    .index("by_user", ["userId"])
+    .index("by_workspace", ["workspaceId"])
+    .index("by_workspace_and_product", ["workspaceId", "productId"]),
 
   wishlist: defineTable({
+    workspaceId: v.optional(v.id("workspaces")),
     userId: v.id("users"),
     productId: v.id("products"),
   })
     .index("by_user", ["userId"])
-    .index("by_user_and_product", ["userId", "productId"]),
+    .index("by_user_and_product", ["userId", "productId"])
+    .index("by_workspace_and_user", ["workspaceId", "userId"])
+    .index("by_workspace_user_product", ["workspaceId", "userId", "productId"]),
 
   userActivity: defineTable({
+    workspaceId: v.optional(v.id("workspaces")),
     userId: v.id("users"),
     type: v.union(v.literal("cart_added"), v.literal("wishlist_added")),
     productId: v.id("products"),
@@ -74,9 +141,12 @@ export default defineSchema({
     quantity: v.number(),
     size: v.optional(v.string()),
     color: v.optional(v.string()),
-  }).index("by_user", ["userId"]),
+  })
+    .index("by_user", ["userId"])
+    .index("by_workspace_and_user", ["workspaceId", "userId"]),
 
   coupons: defineTable({
+    workspaceId: v.optional(v.id("workspaces")),
     code: v.string(),
     discountType: v.union(v.literal("percentage"), v.literal("fixed")),
     discountValue: v.number(),
@@ -85,9 +155,12 @@ export default defineSchema({
     usedCount: v.number(),
     expiresAt: v.optional(v.string()),
     active: v.boolean(),
-  }).index("by_code", ["code"]),
+  })
+    .index("by_code", ["code"])
+    .index("by_workspace_and_code", ["workspaceId", "code"]),
 
   referralCodes: defineTable({
+    workspaceId: v.optional(v.id("workspaces")),
     userId: v.id("users"),
     code: v.string(),
     reservedOrderId: v.optional(v.id("orders")),
@@ -96,17 +169,21 @@ export default defineSchema({
     redeemedAt: v.optional(v.number()),
   })
     .index("by_user", ["userId"])
-    .index("by_code", ["code"]),
+    .index("by_code", ["code"])
+    .index("by_workspace_and_code", ["workspaceId", "code"])
+    .index("by_workspace_and_user", ["workspaceId", "userId"]),
 
   referralRedemptions: defineTable({
+    workspaceId: v.optional(v.id("workspaces")),
     code: v.string(),
     referrerUserId: v.id("users"),
     referredUserId: v.id("users"),
     orderId: v.id("orders"),
     discount: v.number(),
-  }),
+  }).index("by_workspace", ["workspaceId"]),
 
   orders: defineTable({
+    workspaceId: v.optional(v.id("workspaces")),
     userId: v.optional(v.id("users")),
     status: v.union(
       v.literal("pending"),
@@ -154,9 +231,17 @@ export default defineSchema({
     .index("by_user_and_payment_status", ["userId", "paymentStatus"])
     .index("by_status", ["status"])
     .index("by_payment_status", ["paymentStatus"])
-    .index("by_paystack_reference", ["paystackReference"]),
+    .index("by_paystack_reference", ["paystackReference"])
+    .index("by_workspace", ["workspaceId"])
+    .index("by_workspace_and_user", ["workspaceId", "userId"])
+    .index("by_workspace_and_user_and_payment_status", [
+      "workspaceId",
+      "userId",
+      "paymentStatus",
+    ]),
 
   orderItems: defineTable({
+    workspaceId: v.optional(v.id("workspaces")),
     orderId: v.id("orders"),
     productId: v.id("products"),
     productName: v.string(),
@@ -168,9 +253,12 @@ export default defineSchema({
     customAttributes: v.optional(
       v.array(v.object({ name: v.string(), value: v.string() })),
     ),
-  }).index("by_order", ["orderId"]),
+  })
+    .index("by_order", ["orderId"])
+    .index("by_workspace", ["workspaceId"]),
 
   cartItems: defineTable({
+    workspaceId: v.optional(v.id("workspaces")),
     userId: v.id("users"),
     productId: v.id("products"),
     quantity: v.number(),
@@ -181,9 +269,18 @@ export default defineSchema({
     ),
   })
     .index("by_user", ["userId"])
-    .index("by_user_and_product", ["userId", "productId"]),
+    .index("by_user_and_product", ["userId", "productId"])
+    .index("by_workspace_and_user", ["workspaceId", "userId"])
+    .index("by_workspace_user_product_options", [
+      "workspaceId",
+      "userId",
+      "productId",
+      "size",
+      "color",
+    ]),
 
   lookbookVideos: defineTable({
+    workspaceId: v.optional(v.id("workspaces")),
     title: v.string(),
     description: v.optional(v.string()),
     storageId: v.id("_storage"),
@@ -191,9 +288,13 @@ export default defineSchema({
     productIds: v.array(v.id("products")),
     active: v.boolean(),
     order: v.number(),
-  }).index("by_active", ["active"]),
+  })
+    .index("by_active", ["active"])
+    .index("by_workspace", ["workspaceId"])
+    .index("by_workspace_and_active", ["workspaceId", "active"]),
 
   aboutContent: defineTable({
+    workspaceId: v.optional(v.id("workspaces")),
     key: v.string(),
     heroEyebrow: v.string(),
     heroTitle: v.string(),
@@ -217,22 +318,31 @@ export default defineSchema({
     ),
     ctaTitle: v.string(),
     ctaDescription: v.string(),
-  }).index("by_key", ["key"]),
+  })
+    .index("by_key", ["key"])
+    .index("by_workspace_and_key", ["workspaceId", "key"]),
 
   aboutTeamMembers: defineTable({
+    workspaceId: v.optional(v.id("workspaces")),
     name: v.string(),
     role: v.string(),
     bio: v.string(),
     imageStorageId: v.optional(v.id("_storage")),
     order: v.number(),
-  }).index("by_order", ["order"]),
+  })
+    .index("by_order", ["order"])
+    .index("by_workspace_and_order", ["workspaceId", "order"]),
 
   aboutTeamState: defineTable({
+    workspaceId: v.optional(v.id("workspaces")),
     key: v.string(),
     teamInitialized: v.boolean(),
-  }).index("by_key", ["key"]),
+  })
+    .index("by_key", ["key"])
+    .index("by_workspace_and_key", ["workspaceId", "key"]),
 
   aboutSocialLinks: defineTable({
+    workspaceId: v.optional(v.id("workspaces")),
     platform: v.union(
       v.literal("Instagram"),
       v.literal("Facebook"),
@@ -248,5 +358,7 @@ export default defineSchema({
     active: v.boolean(),
   })
     .index("by_platform", ["platform"])
-    .index("by_order", ["order"]),
+    .index("by_order", ["order"])
+    .index("by_workspace_and_platform", ["workspaceId", "platform"])
+    .index("by_workspace_and_order", ["workspaceId", "order"]),
 });

@@ -17,6 +17,7 @@ import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { cn } from "@/lib/utils.ts";
 import { useDebounce } from "@/hooks/use-debounce.ts";
 import { toast } from "sonner";
+import { useWorkspace, workspacePath } from "@/components/providers/workspace.tsx";
 
 const SIZES = ["XS", "S", "M", "L", "XL", "XXL"];
 const COLORS = [
@@ -32,6 +33,7 @@ const COLORS = [
 const MAX_PRICE_FILTER = 1_000_000;
 
 export default function ShopPage() {
+  const { slug } = useWorkspace();
   const [searchParams, setSearchParams] = useSearchParams();
   const [searchInput, setSearchInput] = useState(
     searchParams.get("search") ?? "",
@@ -45,7 +47,7 @@ export default function ShopPage() {
   const [seeding, setSeeding] = useState(false);
 
   const seedData = useMutation(api.seed.seedData);
-  const categories = useQuery(api.categories.list);
+  const categories = useQuery(api.categories.list, slug ? { workspaceSlug: slug } : {});
   const categorySlug = searchParams.get("category");
   const categoryIdParam = searchParams.get("categoryId");
   const activeCategory = categories?.find((category) =>
@@ -67,6 +69,7 @@ export default function ShopPage() {
       trending: undefined,
       newArrival: undefined,
       search: debouncedSearch || undefined,
+      workspaceSlug: slug,
     },
     { initialNumItems: 12 },
   );
@@ -116,7 +119,7 @@ export default function ShopPage() {
   const handleSeed = async () => {
     setSeeding(true);
     try {
-      const result = await seedData({});
+      const result = await seedData(slug ? { workspaceSlug: slug } : {});
       toast.success((result as { message: string }).message);
     } catch {
       toast.error("Failed to seed data");
@@ -366,11 +369,11 @@ export default function ShopPage() {
             <p className="text-muted-foreground mb-5">
               This collection may have been removed.
             </p>
-            <Link to="/collections" className="text-primary underline">
+            <Link to={workspacePath(slug, "/collections")} className="text-primary underline">
               Browse all collections
             </Link>
           </div>
-        ) : isEmpty ? (
+        ) : isEmpty && !slug ? (
           // Empty state with seed button
           <motion.div
             initial={{ opacity: 0, y: 20 }}
@@ -401,6 +404,13 @@ export default function ShopPage() {
               {seeding ? "Loading..." : "Load Demo Products"}
             </button>
           </motion.div>
+        ) : isEmpty ? (
+          <div className="text-center py-24 space-y-3">
+            <h2 className="text-2xl font-black uppercase">Your store is ready</h2>
+            <p className="text-muted-foreground">
+              Products will appear here after the workspace admin adds them.
+            </p>
+          </div>
         ) : filtered.length === 0 ? (
           <div className="text-center py-20">
             <Filter className="w-12 h-12 text-muted-foreground mx-auto mb-4" />

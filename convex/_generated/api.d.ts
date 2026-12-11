@@ -27,6 +27,8 @@ import type * as seed from "../seed.js";
 import type * as userActivity from "../userActivity.js";
 import type * as users from "../users.js";
 import type * as wishlist from "../wishlist.js";
+import type * as workspaceAccess from "../workspaceAccess.js";
+import type * as workspaces from "../workspaces.js";
 
 import type {
   ApiFromModules,
@@ -54,6 +56,8 @@ declare const fullApi: ApiFromModules<{
   userActivity: typeof userActivity;
   users: typeof users;
   wishlist: typeof wishlist;
+  workspaceAccess: typeof workspaceAccess;
+  workspaces: typeof workspaces;
 }>;
 
 /**

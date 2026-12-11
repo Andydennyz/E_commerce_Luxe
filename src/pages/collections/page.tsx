@@ -4,6 +4,7 @@ import { motion } from "motion/react";
 import { ArrowRight, Layers3 } from "lucide-react";
 import { api } from "@/convex/_generated/api.js";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
+import { useWorkspace, workspacePath } from "@/components/providers/workspace.tsx";
 
 const gradients = [
   "from-primary/50 via-primary/10 to-transparent",
@@ -13,7 +14,8 @@ const gradients = [
 ];
 
 export default function CollectionsPage() {
-  const categories = useQuery(api.categories.list);
+  const { slug } = useWorkspace();
+  const categories = useQuery(api.categories.list, slug ? { workspaceSlug: slug } : {});
 
   return (
     <main className="min-h-screen pt-28 pb-20 px-4 md:px-6">
@@ -57,7 +59,7 @@ export default function CollectionsPage() {
                 transition={{ delay: Math.min(index * 0.06, 0.36) }}
               >
                 <Link
-                  to={`/shop?categoryId=${encodeURIComponent(category._id)}`}
+                  to={workspacePath(slug, `/shop?categoryId=${encodeURIComponent(category._id)}`)}
                   className="group relative flex aspect-[4/3] flex-col justify-end overflow-hidden rounded-md border border-border/40 bg-card/40 p-5 md:p-7 transition-all hover:border-primary/50 hover:shadow-[0_0_35px_rgba(168,85,247,0.2)]"
                 >
                   {(category.images?.[0] || category.image) && (
@@ -114,7 +116,7 @@ export default function CollectionsPage() {
 
         <div className="mt-12 text-center">
           <Link
-            to="/shop"
+            to={workspacePath(slug, "/shop")}
             className="inline-flex items-center gap-2 border border-primary/40 px-6 py-3 text-sm uppercase tracking-widest text-primary transition-colors hover:bg-primary hover:text-primary-foreground"
           >
             Shop all products <ArrowRight className="w-4 h-4" />

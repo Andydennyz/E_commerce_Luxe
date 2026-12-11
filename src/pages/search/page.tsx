@@ -7,8 +7,10 @@ import { Search, X, Sparkles } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import ProductCard from "@/components/product-card.tsx";
 import { useDebounce } from "@/hooks/use-debounce.ts";
+import { useWorkspace, workspacePath } from "@/components/providers/workspace.tsx";
 
 export default function SearchPage() {
+  const { slug } = useWorkspace();
   const [searchParams, setSearchParams] = useSearchParams();
   const [input, setInput] = useState(searchParams.get("q") ?? "");
   const [debouncedQuery] = useDebounce(input, 350);
@@ -23,7 +25,7 @@ export default function SearchPage() {
 
   const results = useQuery(
     api.reviews.searchProducts,
-    debouncedQuery.trim() ? { query: debouncedQuery } : "skip"
+    debouncedQuery.trim() ? { query: debouncedQuery, workspaceSlug: slug } : "skip"
   );
 
   const isLoading = debouncedQuery.trim() && results === undefined;
@@ -99,7 +101,7 @@ export default function SearchPage() {
               <p className="text-xl font-bold mb-2">No results for {`"${debouncedQuery}"`}</p>
               <p className="text-muted-foreground mb-6">Try a different search term or browse all products</p>
               <Link
-                to="/shop"
+                to={workspacePath(slug, "/shop")}
                 className="inline-block px-6 py-3 bg-primary text-primary-foreground rounded-sm font-bold text-sm uppercase tracking-widest hover:opacity-90 transition-opacity"
               >
                 Browse Shop

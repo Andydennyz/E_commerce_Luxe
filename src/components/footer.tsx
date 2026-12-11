@@ -15,6 +15,7 @@ import { useQuery } from "convex/react";
 import { toast } from "sonner";
 import { useRequireAuth } from "@/hooks/use-require-auth.ts";
 import { api } from "@/convex/_generated/api.js";
+import { useWorkspace, workspacePath } from "@/components/providers/workspace.tsx";
 
 const SOCIAL_ICONS = {
   Instagram: AtSign,
@@ -52,7 +53,11 @@ const footerLinks = {
 export default function Footer() {
   const [email, setEmail] = useState("");
   const { requireAuth } = useRequireAuth();
-  const socialLinks = useQuery(api.about.listSocialLinks);
+  const { slug, name } = useWorkspace();
+  const socialLinks = useQuery(
+    api.about.listSocialLinks,
+    slug ? { workspaceSlug: slug } : {},
+  );
 
   const handleSubscribe = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -104,13 +109,13 @@ export default function Footer() {
         <div className="grid grid-cols-2 md:grid-cols-4 gap-8 lg:gap-12">
           {/* Brand */}
           <div className="col-span-2 md:col-span-1">
-            <Link to="/" className="flex items-center gap-2 mb-4">
+            <Link to={workspacePath(slug, "/")} className="flex items-center gap-2 mb-4">
               <Zap className="w-5 h-5 text-primary" fill="currentColor" />
               <span
                 className="text-xl font-black uppercase tracking-[0.2em] bg-gradient-to-r from-primary via-accent to-[oklch(0.72_0.2_330)] bg-clip-text text-transparent"
                 style={{ fontFamily: "Orbitron, sans-serif" }}
               >
-                PD STORES
+                {name}
               </span>
             </Link>
             <p className="text-sm text-muted-foreground leading-relaxed mb-6">
@@ -127,7 +132,7 @@ export default function Footer() {
                       href={link.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      aria-label={`Visit PD Stores on ${link.platform}`}
+                      aria-label={`Visit ${name} on ${link.platform}`}
                       className="w-9 h-9 rounded-sm border border-border/50 flex items-center justify-center text-muted-foreground hover:text-primary hover:border-primary/50 hover:shadow-[0_0_10px_rgba(168,85,247,0.3)] transition-all"
                     >
                       <Icon className="w-4 h-4" />
@@ -147,7 +152,7 @@ export default function Footer() {
                 {links.map((link) => (
                   <li key={link.href}>
                     <Link
-                      to={link.href}
+                      to={workspacePath(slug, link.href)}
                       className="text-sm text-muted-foreground hover:text-foreground transition-colors"
                     >
                       {link.label}
@@ -161,7 +166,7 @@ export default function Footer() {
 
         <div className="mt-12 pt-8 border-t border-border/50 flex flex-col md:flex-row items-center justify-between gap-4">
           <p className="text-xs text-muted-foreground">
-            © {new Date().getFullYear()} PD STORES. All rights reserved.
+            © {new Date().getFullYear()} {name}. All rights reserved.
           </p>
           <p className="text-xs text-muted-foreground">
             Designed for the future. Built with ❤ for fashion.

@@ -1,21 +1,45 @@
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import { isAuthorizedAdminUser } from "./adminAccess";
+import { findWorkspaceBySlug, requireWorkspaceStaff } from "./workspaceAccess";
 
 export const list = query({
-  args: {},
-  handler: async (ctx) => {
-    return await ctx.db.query("categories").collect();
+  args: { workspaceSlug: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    if (args.workspaceSlug) {
+      const workspace = await findWorkspaceBySlug(ctx, args.workspaceSlug);
+      if (!workspace || workspace.status !== "active") return [];
+      return await ctx.db
+        .query("categories")
+        .withIndex("by_workspace", (q) => q.eq("workspaceId", workspace._id))
+        .take(200);
+    }
+    return await ctx.db
+      .query("categories")
+      .withIndex("by_workspace", (q) => q.eq("workspaceId", undefined))
+      .take(200);
   },
 });
 
 export const getFeatured = query({
-  args: {},
-  handler: async (ctx) => {
+  args: { workspaceSlug: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    if (args.workspaceSlug) {
+      const workspace = await findWorkspaceBySlug(ctx, args.workspaceSlug);
+      if (!workspace || workspace.status !== "active") return [];
+      return await ctx.db
+        .query("categories")
+        .withIndex("by_workspace_and_featured", (q) =>
+          q.eq("workspaceId", workspace._id).eq("featured", true),
+        )
+        .take(100);
+    }
     return await ctx.db
       .query("categories")
-      .filter((q) => q.eq(q.field("featured"), true))
-      .collect();
+      .withIndex("by_workspace_and_featured", (q) =>
+        q.eq("workspaceId", undefined).eq("featured", true),
+      )
+      .take(100);
   },
 });
 
@@ -28,11 +52,37 @@ export const update = mutation({
     image: v.optional(v.string()),
     images: v.optional(v.array(v.string())),
     featured: v.optional(v.boolean()),
+    workspaceSlug: v.optional(v.string()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Unauthorized");
+    if (args.workspaceSlug) {
+      const { workspace } = await requireWorkspaceStaff(ctx, args.workspaceSlug);
+      const category = await ctx.db.get(args.id);
+      if (category?.workspaceId !== workspace._id) {
+        throw new Error("Category does not belong to this workspace");
+      }
+      if (args.slug) {
+        const duplicate = await ctx.db
+          .query("categories")
+          .withIndex("by_workspace_and_slug", (q) =>
+            q.eq("workspaceId", workspace._id).eq("slug", args.slug!),
+          )
+          .first();
+        if (duplicate && duplicate._id !== args.id) {
+          throw new Error("A category with this slug already exists");
+        }
+      }
+      const { id, images, description, workspaceSlug: _workspaceSlug, ...fields } = args;
+      await ctx.db.patch(id, {
+        ...fields,
+        ...(description !== undefined ? { description: description || undefined } : {}),
+        ...(images !== undefined ? { images, image: images[0] || undefined } : {}),
+      });
+      return null;
+    }
     const user = await ctx.db
       .query("users")
       .withIndex("by_token", (q) =>
@@ -42,10 +92,16 @@ export const update = mutation({
     if (!isAuthorizedAdminUser(user, identity.email))
       throw new Error("Forbidden");
     const { id, images, description, ...fields } = args;
+    const category = await ctx.db.get(id);
+    if (category?.workspaceId !== undefined) {
+      throw new Error("Category does not belong to PD STORES");
+    }
     if (fields.slug) {
       const existingCategory = await ctx.db
         .query("categories")
-        .withIndex("by_slug", (q) => q.eq("slug", fields.slug!))
+        .withIndex("by_workspace_and_slug", (q) =>
+          q.eq("workspaceId", undefined).eq("slug", fields.slug!),
+        )
         .first();
       if (existingCategory && existingCategory._id !== id) {
         throw new Error("A category with this slug already exists");
@@ -65,10 +121,19 @@ export const update = mutation({
 });
 
 export const remove = mutation({
-  args: { id: v.id("categories") },
+  args: { id: v.id("categories"), workspaceSlug: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Unauthorized");
+    if (args.workspaceSlug) {
+      const { workspace } = await requireWorkspaceStaff(ctx, args.workspaceSlug);
+      const category = await ctx.db.get(args.id);
+      if (category?.workspaceId !== workspace._id) {
+        throw new Error("Category does not belong to this workspace");
+      }
+      await ctx.db.delete(args.id);
+      return;
+    }
     const user = await ctx.db
       .query("users")
       .withIndex("by_token", (q) =>
@@ -77,6 +142,10 @@ export const remove = mutation({
       .unique();
     if (!isAuthorizedAdminUser(user, identity.email))
       throw new Error("Forbidden");
+    const category = await ctx.db.get(args.id);
+    if (category?.workspaceId !== undefined) {
+      throw new Error("Category does not belong to PD STORES");
+    }
     await ctx.db.delete(args.id);
   },
 });
@@ -89,11 +158,28 @@ export const create = mutation({
     image: v.optional(v.string()),
     images: v.optional(v.array(v.string())),
     featured: v.boolean(),
+    workspaceSlug: v.optional(v.string()),
   },
   returns: v.id("categories"),
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Unauthorized");
+    if (args.workspaceSlug) {
+      const { workspace } = await requireWorkspaceStaff(ctx, args.workspaceSlug);
+      const duplicate = await ctx.db
+        .query("categories")
+        .withIndex("by_workspace_and_slug", (q) =>
+          q.eq("workspaceId", workspace._id).eq("slug", args.slug),
+        )
+        .first();
+      if (duplicate) throw new Error("A category with this slug already exists");
+      const { workspaceSlug: _workspaceSlug, ...fields } = args;
+      return await ctx.db.insert("categories", {
+        ...fields,
+        workspaceId: workspace._id,
+        image: args.images?.[0] || args.image,
+      });
+    }
     const user = await ctx.db
       .query("users")
       .withIndex("by_token", (q) =>
@@ -104,13 +190,16 @@ export const create = mutation({
       throw new Error("Forbidden");
     const existingCategory = await ctx.db
       .query("categories")
-      .withIndex("by_slug", (q) => q.eq("slug", args.slug))
+      .withIndex("by_workspace_and_slug", (q) =>
+        q.eq("workspaceId", undefined).eq("slug", args.slug),
+      )
       .first();
     if (existingCategory) {
       throw new Error("A category with this slug already exists");
     }
+    const { workspaceSlug: _workspaceSlug, ...fields } = args;
     return await ctx.db.insert("categories", {
-      ...args,
+      ...fields,
       image: args.images?.[0] || args.image,
     });
   },

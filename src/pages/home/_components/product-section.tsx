@@ -7,6 +7,7 @@ import { Link } from "react-router-dom";
 import ProductCard from "@/components/product-card.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { ArrowRight, Flame } from "lucide-react";
+import { useWorkspace, workspacePath } from "@/components/providers/workspace.tsx";
 
 interface ProductSectionProps {
   title: string;
@@ -18,17 +19,20 @@ interface ProductSectionProps {
 
 // Sub-components for each query type so hooks are called unconditionally
 function FeaturedProducts({ inView }: { inView: boolean }) {
-  const products = useQuery(api.products.getFeatured);
+  const { slug } = useWorkspace();
+  const products = useQuery(api.products.getFeatured, slug ? { workspaceSlug: slug } : {});
   return <ProductGrid products={products} inView={inView} />;
 }
 
 function TrendingProducts({ inView }: { inView: boolean }) {
-  const products = useQuery(api.products.getTrending);
+  const { slug } = useWorkspace();
+  const products = useQuery(api.products.getTrending, slug ? { workspaceSlug: slug } : {});
   return <ProductGrid products={products} inView={inView} />;
 }
 
 function NewArrivalsProducts({ inView }: { inView: boolean }) {
-  const products = useQuery(api.products.getNewArrivals);
+  const { slug } = useWorkspace();
+  const products = useQuery(api.products.getNewArrivals, slug ? { workspaceSlug: slug } : {});
   return <ProductGrid products={products} inView={inView} />;
 }
 
@@ -71,6 +75,7 @@ function ProductGrid({ products, inView }: { products: Doc<"products">[] | undef
 
 export default function ProductSection({ title, subtitle, type, href, icon }: ProductSectionProps) {
   const { ref, inView } = useInView({ triggerOnce: true, threshold: 0.1 });
+  const { slug } = useWorkspace();
 
   return (
     <section ref={ref} className="py-20 px-4 md:px-6 max-w-7xl mx-auto">
@@ -95,7 +100,7 @@ export default function ProductSection({ title, subtitle, type, href, icon }: Pr
           </h2>
         </div>
         <Link
-          to={href}
+          to={workspacePath(slug, href)}
           className="hidden md:flex items-center gap-2 text-sm uppercase tracking-widest text-muted-foreground hover:text-primary transition-colors"
         >
           View All <ArrowRight className="w-4 h-4" />
@@ -108,7 +113,7 @@ export default function ProductSection({ title, subtitle, type, href, icon }: Pr
 
       <div className="mt-8 text-center md:hidden">
         <Link
-          to={href}
+          to={workspacePath(slug, href)}
           className="inline-flex items-center gap-2 text-sm uppercase tracking-widest text-primary border border-primary/40 px-6 py-3 rounded-sm hover:bg-primary hover:text-primary-foreground transition-all"
         >
           View All <ArrowRight className="w-4 h-4" />

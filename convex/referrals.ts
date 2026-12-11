@@ -5,11 +5,15 @@ import {
 } from "convex/server";
 import { v } from "convex/values";
 import { isAuthorizedAdminUser } from "./adminAccess";
+import {
+  findWorkspaceBySlug,
+  requireWorkspaceAdminQuery,
+} from "./workspaceAccess";
 
 export const ensureMyReferralCode = mutation({
-  args: {},
+  args: { workspaceSlug: v.optional(v.string()) },
   returns: v.string(),
-  handler: async (ctx) => {
+  handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Sign in to create a referral code");
     const user = await ctx.db
@@ -20,30 +24,60 @@ export const ensureMyReferralCode = mutation({
       .unique();
     if (!user) throw new Error("User profile not found");
 
-    const existing = await ctx.db
-      .query("referralCodes")
-      .withIndex("by_user", (q) => q.eq("userId", user._id))
-      .unique();
+    const workspace = args.workspaceSlug
+      ? await findWorkspaceBySlug(ctx, args.workspaceSlug)
+      : null;
+    if (args.workspaceSlug && (!workspace || workspace.status !== "active")) {
+      throw new Error("This workspace is unavailable");
+    }
+    const existing = workspace
+      ? await ctx.db
+          .query("referralCodes")
+          .withIndex("by_workspace_and_user", (q) =>
+            q.eq("workspaceId", workspace._id).eq("userId", user._id),
+          )
+          .unique()
+      : await ctx.db
+          .query("referralCodes")
+          .withIndex("by_workspace_and_user", (q) =>
+            q.eq("workspaceId", undefined).eq("userId", user._id),
+          )
+          .unique();
     if (existing) return existing.code;
 
     const encodedUserId = [...user._id]
       .map((character) => character.charCodeAt(0).toString(16).padStart(2, "0"))
       .join("")
       .toUpperCase();
-    const code = `LUXE-${encodedUserId}`;
-    const collision = await ctx.db
-      .query("referralCodes")
-      .withIndex("by_code", (q) => q.eq("code", code))
-      .unique();
+    const code = workspace
+      ? `${workspace.slug.toUpperCase()}-${encodedUserId}`
+      : `LUXE-${encodedUserId}`;
+    const collision = workspace
+      ? await ctx.db
+          .query("referralCodes")
+          .withIndex("by_workspace_and_code", (q) =>
+            q.eq("workspaceId", workspace._id).eq("code", code),
+          )
+          .unique()
+      : await ctx.db
+          .query("referralCodes")
+          .withIndex("by_workspace_and_code", (q) =>
+            q.eq("workspaceId", undefined).eq("code", code),
+          )
+          .unique();
     if (collision) throw new Error("Unable to create a unique referral code");
 
-    await ctx.db.insert("referralCodes", { userId: user._id, code });
+    await ctx.db.insert("referralCodes", {
+      userId: user._id,
+      code,
+      ...(workspace ? { workspaceId: workspace._id } : {}),
+    });
     return code;
   },
 });
 
 export const getMyReferralInfo = query({
-  args: {},
+  args: { workspaceSlug: v.optional(v.string()) },
   returns: v.union(
     v.null(),
     v.object({
@@ -51,7 +85,7 @@ export const getMyReferralInfo = query({
       redeemed: v.boolean(),
     }),
   ),
-  handler: async (ctx) => {
+  handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return null;
     const user = await ctx.db
@@ -61,10 +95,23 @@ export const getMyReferralInfo = query({
       )
       .unique();
     if (!user) return null;
-    const referral = await ctx.db
-      .query("referralCodes")
-      .withIndex("by_user", (q) => q.eq("userId", user._id))
-      .unique();
+    const workspace = args.workspaceSlug
+      ? await findWorkspaceBySlug(ctx, args.workspaceSlug)
+      : null;
+    if (args.workspaceSlug && (!workspace || workspace.status !== "active")) return null;
+    const referral = workspace
+      ? await ctx.db
+          .query("referralCodes")
+          .withIndex("by_workspace_and_user", (q) =>
+            q.eq("workspaceId", workspace._id).eq("userId", user._id),
+          )
+          .unique()
+      : await ctx.db
+          .query("referralCodes")
+          .withIndex("by_workspace_and_user", (q) =>
+            q.eq("workspaceId", undefined).eq("userId", user._id),
+          )
+          .unique();
     return {
       code: referral?.code ?? null,
       redeemed: referral?.redeemedBy !== undefined,
@@ -73,7 +120,7 @@ export const getMyReferralInfo = query({
 });
 
 export const checkCode = query({
-  args: { code: v.string() },
+  args: { code: v.string(), workspaceSlug: v.optional(v.string()) },
   returns: v.object({
     valid: v.boolean(),
     reason: v.string(),
@@ -102,10 +149,26 @@ export const checkCode = query({
       };
     }
 
-    const referral = await ctx.db
-      .query("referralCodes")
-      .withIndex("by_code", (q) => q.eq("code", args.code.trim().toUpperCase()))
-      .unique();
+    const workspace = args.workspaceSlug
+      ? await findWorkspaceBySlug(ctx, args.workspaceSlug)
+      : null;
+    if (args.workspaceSlug && (!workspace || workspace.status !== "active")) {
+      return { valid: false, reason: "This workspace is unavailable", discountPercent: 10 };
+    }
+    const code = args.code.trim().toUpperCase();
+    const referral = workspace
+      ? await ctx.db
+          .query("referralCodes")
+          .withIndex("by_workspace_and_code", (q) =>
+            q.eq("workspaceId", workspace._id).eq("code", code),
+          )
+          .unique()
+      : await ctx.db
+          .query("referralCodes")
+          .withIndex("by_workspace_and_code", (q) =>
+            q.eq("workspaceId", undefined).eq("code", code),
+          )
+          .unique();
     if (!referral) {
       return {
         valid: false,
@@ -129,12 +192,24 @@ export const checkCode = query({
         discountPercent: 10,
       };
     }
-    const previousOrder = await ctx.db
-      .query("orders")
-      .withIndex("by_user_and_payment_status", (q) =>
-        q.eq("userId", user._id).eq("paymentStatus", "paid"),
-      )
-      .first();
+    const previousOrder = workspace
+      ? await ctx.db
+          .query("orders")
+          .withIndex("by_workspace_and_user_and_payment_status", (q) =>
+            q
+              .eq("workspaceId", workspace._id)
+              .eq("userId", user._id)
+              .eq("paymentStatus", "paid"),
+          )
+          .first()
+      : await ctx.db
+          .query("orders")
+          .withIndex("by_workspace_and_user_and_payment_status", (q) =>
+            q.eq("workspaceId", undefined)
+              .eq("userId", user._id)
+              .eq("paymentStatus", "paid"),
+          )
+          .first();
     if (previousOrder) {
       return {
         valid: false,
@@ -165,6 +240,7 @@ export const completeRedemption = internalMutation({
       redeemedAt: Date.now(),
     });
     await ctx.db.insert("referralRedemptions", {
+      ...(order.workspaceId ? { workspaceId: order.workspaceId } : {}),
       code: code.code,
       referrerUserId: code.userId,
       referredUserId: order.userId,
@@ -190,7 +266,10 @@ export const releaseReservation = internalMutation({
 });
 
 export const listAdminRedemptions = query({
-  args: { paginationOpts: paginationOptsValidator },
+  args: {
+    paginationOpts: paginationOptsValidator,
+    workspaceSlug: v.optional(v.string()),
+  },
   returns: paginationResultValidator(
     v.object({
       id: v.id("referralRedemptions"),
@@ -208,6 +287,9 @@ export const listAdminRedemptions = query({
     }),
   ),
   handler: async (ctx, args) => {
+    const workspace = args.workspaceSlug
+      ? (await requireWorkspaceAdminQuery(ctx, args.workspaceSlug)).workspace
+      : null;
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Unauthorized");
     const admin = await ctx.db
@@ -216,14 +298,21 @@ export const listAdminRedemptions = query({
         q.eq("tokenIdentifier", identity.tokenIdentifier),
       )
       .unique();
-    if (!isAuthorizedAdminUser(admin, identity.email)) {
+    if (!workspace && !isAuthorizedAdminUser(admin, identity.email)) {
       throw new Error("Forbidden");
     }
 
-    const redemptions = await ctx.db
-      .query("referralRedemptions")
-      .order("desc")
-      .paginate(args.paginationOpts);
+    const redemptions = workspace
+      ? await ctx.db
+          .query("referralRedemptions")
+          .withIndex("by_workspace", (q) => q.eq("workspaceId", workspace._id))
+          .order("desc")
+          .paginate(args.paginationOpts)
+      : await ctx.db
+          .query("referralRedemptions")
+          .withIndex("by_workspace", (q) => q.eq("workspaceId", undefined))
+          .order("desc")
+          .paginate(args.paginationOpts);
     const page = await Promise.all(
       redemptions.page.map(async (redemption) => {
         const [referrer, newCustomer, order] = await Promise.all([

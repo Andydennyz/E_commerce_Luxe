@@ -5,8 +5,10 @@ import { useEffect, useState } from "react";
 import { CheckCircle, ArrowRight } from "lucide-react";
 import { api } from "@/convex/_generated/api.js";
 import NeonButton from "@/components/neon-button.tsx";
+import { useWorkspace, workspacePath } from "@/components/providers/workspace.tsx";
 
 export default function OrderConfirmPage() {
+  const { slug } = useWorkspace();
   const verifyTransaction = useAction(api.paystack.verifyTransaction);
   const reference = new URLSearchParams(window.location.search).get("reference");
   const [verification, setVerification] = useState<"checking" | "success" | "failed" | "none">(
@@ -70,7 +72,7 @@ export default function OrderConfirmPage() {
           Order reference: {new URLSearchParams(window.location.search).get("orderId") ?? "unavailable"}
         </p>
         <div className="flex justify-center">
-          <Link to="/shop">
+          <Link to={workspacePath(slug, "/shop")}>
             <NeonButton>
               Continue Shopping <ArrowRight className="w-4 h-4" />
             </NeonButton>

@@ -1,5 +1,6 @@
 import { useQuery, useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api.js";
+import { useWorkspace, workspacePath } from "@/components/providers/workspace.tsx";
 import { motion, AnimatePresence } from "motion/react";
 import { Authenticated, Unauthenticated, AuthLoading } from "convex/react";
 import { SignInButton } from "@/components/ui/signin.tsx";
@@ -39,7 +40,8 @@ type Tab = "overview" | "orders" | "settings";
 
 function ProfileContent() {
   const user = useQuery(api.users.getCurrentUser);
-  const orders = useQuery(api.orders.getUserOrders);
+  const { slug } = useWorkspace();
+  const orders = useQuery(api.orders.getUserOrders, slug ? { workspaceSlug: slug } : {});
   const updateProfile = useMutation(api.users.updateProfile);
 
   const [activeTab, setActiveTab] = useState<Tab>("overview");
@@ -299,7 +301,7 @@ function ProfileContent() {
                 <Package className="w-16 h-16 text-muted-foreground mx-auto mb-4" />
                 <h4 className="font-bold text-lg mb-2">No orders yet</h4>
                 <p className="text-muted-foreground text-sm">Your orders will appear here once you make a purchase.</p>
-                <a href="/shop" className="inline-block mt-4 px-6 py-2 bg-primary text-primary-foreground rounded-sm font-bold text-sm uppercase tracking-widest hover:opacity-90 transition-opacity">
+                <a href={workspacePath(slug, "/shop")} className="inline-block mt-4 px-6 py-2 bg-primary text-primary-foreground rounded-sm font-bold text-sm uppercase tracking-widest hover:opacity-90 transition-opacity">
                   Shop Now
                 </a>
               </GlassCard>

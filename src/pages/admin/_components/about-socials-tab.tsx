@@ -9,6 +9,7 @@ import {
   DEFAULT_ABOUT_CONTENT,
   DEFAULT_TEAM_MEMBERS,
 } from "@/lib/about-defaults.ts";
+import { useWorkspace } from "@/components/providers/workspace.tsx";
 
 const fieldClass =
   "w-full bg-secondary border border-border rounded-sm px-3 py-2 text-sm text-foreground placeholder-muted-foreground outline-none focus:border-primary transition-all";
@@ -47,6 +48,8 @@ function PhotoUpload({
   imageUrl?: string;
   onUploaded: (storageId: Id<"_storage">, url: string) => void;
 }) {
+  const { slug } = useWorkspace();
+  const workspaceArgs = slug ? { workspaceSlug: slug } : {};
   const generateUploadUrl = useMutation(api.files.generateUploadUrl);
   const getStorageUrl = useMutation(api.files.getStorageUrl);
   const [uploading, setUploading] = useState(false);
@@ -61,7 +64,7 @@ function PhotoUpload({
 
     setUploading(true);
     try {
-      const uploadUrl = await generateUploadUrl();
+      const uploadUrl = await generateUploadUrl(workspaceArgs);
       const response = await fetch(uploadUrl, {
         method: "POST",
         headers: { "Content-Type": file.type },
@@ -72,7 +75,7 @@ function PhotoUpload({
       const { storageId } = (await response.json()) as {
         storageId: Id<"_storage">;
       };
-      const url = await getStorageUrl({ storageId });
+      const url = await getStorageUrl({ storageId, ...workspaceArgs });
       if (!url) throw new Error("The uploaded image could not be loaded");
       onUploaded(storageId, url);
       toast.success("Image uploaded");
@@ -120,9 +123,11 @@ function PhotoUpload({
 }
 
 export default function AboutSocialsTab() {
-  const storedContent = useQuery(api.about.getContent);
-  const storedTeam = useQuery(api.about.listTeamMembers);
-  const storedSocials = useQuery(api.about.listSocialLinks);
+  const { slug } = useWorkspace();
+  const workspaceArgs = slug ? { workspaceSlug: slug } : {};
+  const storedContent = useQuery(api.about.getContent, workspaceArgs);
+  const storedTeam = useQuery(api.about.listTeamMembers, workspaceArgs);
+  const storedSocials = useQuery(api.about.listSocialLinks, workspaceArgs);
   const saveContent = useMutation(api.about.saveContent);
   const replaceTeamMembers = useMutation(api.about.replaceTeamMembers);
   const saveSocialLink = useMutation(api.about.saveSocialLink);
@@ -199,6 +204,7 @@ export default function AboutSocialsTab() {
       await saveContent({
         ...content,
         ...(storyImageStorageId ? { storyImageStorageId } : {}),
+        ...workspaceArgs,
       });
       toast.success("About page content saved");
     } catch (error) {
@@ -234,6 +240,7 @@ export default function AboutSocialsTab() {
             : {}),
           order,
         })),
+        ...workspaceArgs,
       });
       toast.success("Team members saved");
     } catch (error) {
@@ -280,11 +287,11 @@ export default function AboutSocialsTab() {
       const nextPlatforms = new Set(socials.map((social) => social.platform));
       await Promise.all([
         ...socials.map((social, order) =>
-          saveSocialLink({ ...social, url: social.url.trim(), order }),
+          saveSocialLink({ ...social, url: social.url.trim(), order, ...workspaceArgs }),
         ),
         ...[...currentPlatforms]
           .filter((platform) => !nextPlatforms.has(platform))
-          .map((platform) => removeSocialLink({ platform })),
+          .map((platform) => removeSocialLink({ platform, ...workspaceArgs })),
       ]);
       toast.success("Social links saved");
     } catch (error) {

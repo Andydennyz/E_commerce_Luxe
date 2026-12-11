@@ -1,5 +1,9 @@
 import { mutation } from "./_generated/server";
 import type { MutationCtx } from "./_generated/server";
+import type { Id } from "./_generated/dataModel";
+import { v } from "convex/values";
+import { isAuthorizedAdminUser } from "./adminAccess";
+import { requireWorkspaceAdmin } from "./workspaceAccess";
 
 const SAMPLE_IMAGES = {
   jackets: [
@@ -24,8 +28,19 @@ const SAMPLE_IMAGES = {
   ],
 };
 
-async function runSeed(ctx: MutationCtx) {
+async function requirePlatformAdmin(ctx: MutationCtx) {
+  const identity = await ctx.auth.getUserIdentity();
+  if (!identity) throw new Error("Unauthorized");
+  const user = await ctx.db
+    .query("users")
+    .withIndex("by_token", (q) => q.eq("tokenIdentifier", identity.tokenIdentifier))
+    .unique();
+  if (!isAuthorizedAdminUser(user, identity.email)) throw new Error("Forbidden");
+}
+
+async function runSeed(ctx: MutationCtx, workspaceId?: Id<"workspaces">) {
   const jacketsCatId = await ctx.db.insert("categories", {
+    ...(workspaceId ? { workspaceId } : {}),
     name: "Jackets",
     slug: "jackets",
     description: "Cyberpunk outerwear",
@@ -33,6 +48,7 @@ async function runSeed(ctx: MutationCtx) {
     featured: true,
   });
   const dressesCatId = await ctx.db.insert("categories", {
+    ...(workspaceId ? { workspaceId } : {}),
     name: "Dresses",
     slug: "dresses",
     description: "Futuristic elegance",
@@ -40,6 +56,7 @@ async function runSeed(ctx: MutationCtx) {
     featured: true,
   });
   const streetwearCatId = await ctx.db.insert("categories", {
+    ...(workspaceId ? { workspaceId } : {}),
     name: "Streetwear",
     slug: "streetwear",
     description: "Urban future vibes",
@@ -47,6 +64,7 @@ async function runSeed(ctx: MutationCtx) {
     featured: true,
   });
   const accessoriesCatId = await ctx.db.insert("categories", {
+    ...(workspaceId ? { workspaceId } : {}),
     name: "Accessories",
     slug: "accessories",
     description: "Complete the look",
@@ -256,29 +274,55 @@ async function runSeed(ctx: MutationCtx) {
   ];
 
   for (const product of products) {
-    await ctx.db.insert("products", product);
+    await ctx.db.insert("products", {
+      ...(workspaceId ? { workspaceId } : {}),
+      ...product,
+    });
   }
 
   return { message: "Seeded successfully", count: products.length };
 }
 
 export const seedData = mutation({
-  args: {},
-  handler: async (ctx) => {
-    const existing = await ctx.db.query("categories").take(1);
+  args: { workspaceSlug: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const workspace = args.workspaceSlug
+      ? (await requireWorkspaceAdmin(ctx, args.workspaceSlug)).workspace
+      : null;
+    const existing = workspace
+      ? await ctx.db
+          .query("categories")
+          .withIndex("by_workspace", (q) => q.eq("workspaceId", workspace._id))
+          .take(1)
+      : await ctx.db
+          .query("categories")
+          .withIndex("by_workspace", (q) => q.eq("workspaceId", undefined))
+          .take(1);
     if (existing.length > 0) return { message: "Already seeded" };
-    return await runSeed(ctx);
+    return await runSeed(ctx, workspace?._id);
   },
 });
 
 export const forceSeedData = mutation({
   args: {},
   handler: async (ctx) => {
-    // Clear all existing products and categories
-    const existingProducts = await ctx.db.query("products").collect();
-    for (const p of existingProducts) await ctx.db.delete(p._id);
-    const existingCategories = await ctx.db.query("categories").collect();
-    for (const c of existingCategories) await ctx.db.delete(c._id);
+    await requirePlatformAdmin(ctx);
+    while (true) {
+      const products = await ctx.db
+        .query("products")
+        .withIndex("by_workspace", (q) => q.eq("workspaceId", undefined))
+        .take(100);
+      if (products.length === 0) break;
+      for (const product of products) await ctx.db.delete(product._id);
+    }
+    while (true) {
+      const categories = await ctx.db
+        .query("categories")
+        .withIndex("by_workspace", (q) => q.eq("workspaceId", undefined))
+        .take(100);
+      if (categories.length === 0) break;
+      for (const category of categories) await ctx.db.delete(category._id);
+    }
     return await runSeed(ctx);
   },
 });

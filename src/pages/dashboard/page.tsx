@@ -8,6 +8,7 @@ import { Activity, Heart, PackageCheck, ShoppingBag, Copy, Share2, Gift } from "
 import { SignInButton } from "@/components/ui/signin.tsx";
 import GlassCard from "@/components/glass-card.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
+import { useWorkspace, workspacePath } from "@/components/providers/workspace.tsx";
 
 function getFirstName(name?: string, email?: string) {
   const displayName = name?.trim().split(/\s+/)[0];
@@ -34,17 +35,19 @@ function HistoryLoader() {
 }
 
 function UserDashboard() {
+  const { slug: workspaceSlug, name } = useWorkspace();
+  const workspaceArgs = workspaceSlug ? { workspaceSlug } : {};
   const user = useQuery(api.users.getCurrentUser);
-  const referral = useQuery(api.referrals.getMyReferralInfo);
+  const referral = useQuery(api.referrals.getMyReferralInfo, workspaceArgs);
   const ensureReferralCode = useMutation(api.referrals.ensureMyReferralCode);
   const orders = usePaginatedQuery(
     api.orders.listMyOrders,
-    {},
+    workspaceArgs,
     { initialNumItems: 10 },
   );
   const activity = usePaginatedQuery(
     api.userActivity.getMyActivity,
-    {},
+    workspaceArgs,
     { initialNumItems: 20 },
   );
   const referralCodeRequested = useRef(false);
@@ -52,7 +55,7 @@ function UserDashboard() {
   useEffect(() => {
     if (!user || referralCodeRequested.current) return;
     referralCodeRequested.current = true;
-    void ensureReferralCode({}).catch((error: unknown) => {
+    void ensureReferralCode(workspaceArgs).catch((error: unknown) => {
       referralCodeRequested.current = false;
       console.error("Unable to create referral code:", error);
       toast.error("Unable to prepare your referral code. Please try again.");
@@ -72,7 +75,7 @@ function UserDashboard() {
 
   const shareReferralCode = async () => {
     if (!referral?.code) return;
-    const message = `Use my referral code ${referral.code} for 10% off your first order at Luxe.`;
+    const message = `Use my referral code ${referral.code} for 10% off your first order at ${name}.`;
     try {
       if (navigator.share) {
         await navigator.share({ title: "Luxe referral code", text: message });
@@ -251,7 +254,7 @@ function UserDashboard() {
                 <GlassCard key={entry._id} className="p-4">
                   <div className="flex items-center gap-3">
                     <Link
-                      to={`/product/${entry.productSlug}`}
+                      to={workspacePath(workspaceSlug, `/product/${entry.productSlug}`)}
                       className="shrink-0"
                       aria-label={`View ${entry.productName}`}
                     >
@@ -268,7 +271,7 @@ function UserDashboard() {
                         {isWishlist ? "Added to wishlist" : "Added to cart"}
                       </p>
                       <Link
-                        to={`/product/${entry.productSlug}`}
+                        to={workspacePath(workspaceSlug, `/product/${entry.productSlug}`)}
                         className="block mt-1 text-sm font-semibold truncate hover:text-primary"
                       >
                         {entry.productName}

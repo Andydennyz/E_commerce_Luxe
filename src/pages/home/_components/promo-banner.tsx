@@ -2,8 +2,10 @@ import { motion } from "motion/react";
 import { useInView } from "react-intersection-observer";
 import { Link } from "react-router-dom";
 import NeonButton from "@/components/neon-button.tsx";
+import { useWorkspace, workspacePath } from "@/components/providers/workspace.tsx";
 
 export default function PromoBanner() {
+  const { slug } = useWorkspace();
   const { ref, inView } = useInView({ triggerOnce: true, threshold: 0.1 });
 
   return (
@@ -27,25 +29,36 @@ export default function PromoBanner() {
         <div className="relative z-10 py-16 px-6 md:px-16 flex flex-col md:flex-row items-center justify-between gap-8">
           <div>
             <p className="text-xs uppercase tracking-[0.3em] text-primary mb-2 font-semibold">
-              Limited Time Offer
+              {slug ? "Discover the collection" : "Limited Time Offer"}
             </p>
             <h2
               className="text-4xl md:text-5xl font-black uppercase"
               style={{ fontFamily: "Orbitron, sans-serif" }}
             >
-              <span className="text-foreground">UP TO </span>
-              <span className="bg-gradient-to-r from-primary to-accent bg-clip-text text-transparent drop-shadow-[0_0_20px_rgba(168,85,247,0.8)]">
-                40% OFF
-              </span>
+              {slug ? (
+                <span className="bg-gradient-to-r from-primary to-accent bg-clip-text text-transparent">
+                  NEW ARRIVALS
+                </span>
+              ) : (
+                <>
+                  <span className="text-foreground">UP TO </span>
+                  <span className="bg-gradient-to-r from-primary to-accent bg-clip-text text-transparent drop-shadow-[0_0_20px_rgba(168,85,247,0.8)]">
+                    40% OFF
+                  </span>
+                </>
+              )}
             </h2>
             <p className="text-muted-foreground mt-2">
-              On selected items from our Cyber Collection. Use code{" "}
-              <span className="text-primary font-bold">CYBER40</span>
+              {slug
+                ? "Explore the newest pieces added to this store."
+                : <>On selected items from our Cyber Collection. Use code{" "}
+                    <span className="text-primary font-bold">CYBER40</span>
+                  </>}
             </p>
           </div>
-          <Link to="/shop">
+          <Link to={workspacePath(slug, "/shop")}>
             <NeonButton size="lg" variant="purple">
-              Shop the Sale
+              {slug ? "Shop Collection" : "Shop the Sale"}
             </NeonButton>
           </Link>
         </div>

@@ -1,10 +1,12 @@
 import { useEffect } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
 import { motion } from "motion/react";
 import { Home, ShoppingBag, Search } from "lucide-react";
+import { workspacePath } from "@/components/providers/workspace.tsx";
 
 export default function NotFound() {
   const location = useLocation();
+  const { workspaceSlug } = useParams();
 
   useEffect(() => {
     console.error("404 Error: User attempted to access non-existent route:", location.pathname);
@@ -61,19 +63,19 @@ export default function NotFound() {
           className="flex flex-col sm:flex-row gap-3 justify-center"
         >
           <Link
-            to="/"
+            to={workspacePath(workspaceSlug, "/")}
             className="inline-flex items-center justify-center gap-2 px-6 py-3 bg-primary text-primary-foreground font-bold uppercase tracking-widest text-sm rounded-sm hover:shadow-[0_0_30px_rgba(168,85,247,0.5)] transition-all"
           >
             <Home className="w-4 h-4" /> Go Home
           </Link>
           <Link
-            to="/shop"
+            to={workspacePath(workspaceSlug, "/shop")}
             className="inline-flex items-center justify-center gap-2 px-6 py-3 border border-border text-foreground font-bold uppercase tracking-widest text-sm rounded-sm hover:border-primary hover:text-primary transition-all"
           >
             <ShoppingBag className="w-4 h-4" /> Shop
           </Link>
           <Link
-            to="/search"
+            to={workspacePath(workspaceSlug, "/search")}
             className="inline-flex items-center justify-center gap-2 px-6 py-3 border border-border text-foreground font-bold uppercase tracking-widest text-sm rounded-sm hover:border-primary hover:text-primary transition-all"
           >
             <Search className="w-4 h-4" /> Search

@@ -6,6 +6,7 @@ import {
   type ReactNode,
 } from "react";
 import type { Doc } from "@/convex/_generated/dataModel.d.ts";
+import { useWorkspace } from "@/components/providers/workspace.tsx";
 
 type CartProduct = Pick<
   Doc<"products">,
@@ -44,10 +45,10 @@ interface GuestCartContextValue {
 const STORAGE_KEY = "pd-stores-guest-cart";
 const GuestCartContext = createContext<GuestCartContextValue | null>(null);
 
-function readCart(): GuestCartItem[] {
+function readCart(storageKey: string): GuestCartItem[] {
   if (typeof window === "undefined") return [];
   try {
-    const stored: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "[]");
+    const stored: unknown = JSON.parse(localStorage.getItem(storageKey) ?? "[]");
     if (!Array.isArray(stored)) return [];
     return stored.filter(
       (item): item is GuestCartItem =>
@@ -76,19 +77,25 @@ function readCart(): GuestCartItem[] {
 }
 
 export function GuestCartProvider({ children }: { children: ReactNode }) {
-  const [items, setItems] = useState(readCart);
+  const { slug } = useWorkspace();
+  const storageKey = slug ? `${STORAGE_KEY}:${slug}` : STORAGE_KEY;
+  const [items, setItems] = useState(() => readCart(storageKey));
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
-  }, [items]);
+    localStorage.setItem(storageKey, JSON.stringify(items));
+  }, [items, storageKey]);
+
+  useEffect(() => {
+    setItems(readCart(storageKey));
+  }, [storageKey]);
 
   useEffect(() => {
     const syncCart = (event: StorageEvent) => {
-      if (event.key === STORAGE_KEY) setItems(readCart());
+      if (event.key === storageKey) setItems(readCart(storageKey));
     };
     window.addEventListener("storage", syncCart);
     return () => window.removeEventListener("storage", syncCart);
-  }, []);
+  }, [storageKey]);
 
   const value: GuestCartContextValue = {
     items,

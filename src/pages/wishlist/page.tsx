@@ -12,9 +12,12 @@ import GlassCard from "@/components/glass-card.tsx";
 import { cn } from "@/lib/utils.ts";
 import { useState } from "react";
 import { useGuestCart } from "@/components/providers/guest-cart.tsx";
+import { useWorkspace, workspacePath } from "@/components/providers/workspace.tsx";
 
 function WishlistContent() {
-  const wishlist = useQuery(api.wishlist.getWishlist);
+  const { slug } = useWorkspace();
+  const workspaceArgs = slug ? { workspaceSlug: slug } : {};
+  const wishlist = useQuery(api.wishlist.getWishlist, workspaceArgs);
   const toggleWishlist = useMutation(api.wishlist.toggleWishlist);
   const recordCartAddition = useMutation(api.userActivity.recordCartAddition);
   const { addItem } = useGuestCart();
@@ -48,7 +51,7 @@ function WishlistContent() {
             Browse the shop and heart the items you love to save them here
           </p>
         </div>
-        <Link to="/shop">
+        <Link to={workspacePath(slug, "/shop")}>
           <NeonButton size="lg">
             <ShoppingCart className="w-5 h-5" /> Browse Shop
           </NeonButton>
@@ -59,7 +62,7 @@ function WishlistContent() {
 
   const handleRemove = async (productId: (typeof wishlist)[0]["productId"]) => {
     try {
-      await toggleWishlist({ productId });
+      await toggleWishlist({ productId, ...workspaceArgs });
       toast.success("Removed from wishlist");
     } catch {
       toast.error("Failed to remove item");
@@ -77,6 +80,7 @@ function WishlistContent() {
         quantity: 1,
         size,
         color,
+        ...workspaceArgs,
       });
       addItem(
         item.product,
@@ -92,7 +96,7 @@ function WishlistContent() {
     }
 
     try {
-      await toggleWishlist({ productId: item.product._id });
+      await toggleWishlist({ productId: item.product._id, ...workspaceArgs });
       toast.success("Moved to cart!");
     } catch (error) {
       console.error("Failed to remove moved product from wishlist:", error);
@@ -121,7 +125,7 @@ function WishlistContent() {
               >
                 <GlassCard className={cn("overflow-hidden group transition-opacity", movingId === item._id && "opacity-50")}>
                   {/* Image */}
-                  <Link to={`/product/${item.product.slug}`} className="block relative overflow-hidden aspect-[4/3]">
+                  <Link to={workspacePath(slug, `/product/${item.product.slug}`)} className="block relative overflow-hidden aspect-[4/3]">
                     <img
                       src={item.product.images[0]}
                       alt={item.product.name}
@@ -140,7 +144,7 @@ function WishlistContent() {
                   <div className="p-4 space-y-3">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <Link to={`/product/${item.product.slug}`}>
+                        <Link to={workspacePath(slug, `/product/${item.product.slug}`)}>
                           <h3 className="font-semibold text-sm line-clamp-1 hover:text-primary transition-colors">
                             {item.product.name}
                           </h3>

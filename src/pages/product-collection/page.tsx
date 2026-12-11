@@ -3,6 +3,7 @@ import { api } from "@/convex/_generated/api.js";
 import ProductCard from "@/components/product-card.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { Sparkles, Star, TrendingUp } from "lucide-react";
+import { useWorkspace } from "@/components/providers/workspace.tsx";
 
 const collections = {
   featured: {
@@ -32,12 +33,14 @@ export default function ProductCollectionPage({
 }: {
   collection: Collection;
 }) {
+  const { slug } = useWorkspace();
   const { results, status, loadMore } = usePaginatedQuery(
     api.products.list,
     {
       featured: collection === "featured" ? true : undefined,
       trending: collection === "trending" ? true : undefined,
       newArrival: collection === "newArrival" ? true : undefined,
+      workspaceSlug: slug,
     },
     { initialNumItems: 12 },
   );

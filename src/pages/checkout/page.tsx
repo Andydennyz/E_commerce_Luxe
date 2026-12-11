@@ -13,6 +13,7 @@ import { useGuestCart } from "@/components/providers/guest-cart.tsx";
 import { Authenticated, AuthLoading, Unauthenticated } from "convex/react";
 import { SignInButton } from "@/components/ui/signin.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
+import { useWorkspace, workspacePath } from "@/components/providers/workspace.tsx";
 
 const DELIVERY_FEE = 9.99;
 const POLL_INTERVAL_MS = 4000;
@@ -179,6 +180,8 @@ function MpesaStatusModal({
 // ---------------------------------------------------------------------------
 
 function CheckoutContent() {
+  const { slug: workspaceSlug } = useWorkspace();
+  const workspaceArgs = workspaceSlug ? { workspaceSlug } : {};
   const { items: cartItems, clearCart } = useGuestCart();
   const createOrder = useMutation(api.orders.createOrder);
   const initiateStkPush = useAction(api.mpesa.initiateStkPush);
@@ -188,10 +191,11 @@ function CheckoutContent() {
   const [searchParams] = useSearchParams();
   const promoCode = searchParams.get("promo")?.trim().toUpperCase() || undefined;
   const isReferralPromo =
-    !!promoCode && promoCode !== "CYBER40" && promoCode !== "PD20";
+    !!promoCode &&
+    (!!workspaceSlug || (promoCode !== "CYBER40" && promoCode !== "PD20"));
   const referralCheck = useQuery(
     api.referrals.checkCode,
-    isReferralPromo && promoCode ? { code: promoCode } : "skip",
+    isReferralPromo && promoCode ? { code: promoCode, ...workspaceArgs } : "skip",
   );
 
   const [form, setForm] = useState({
@@ -216,9 +220,9 @@ function CheckoutContent() {
     0,
   );
   const promoPercent =
-    promoCode === "CYBER40"
+    !workspaceSlug && promoCode === "CYBER40"
       ? 0.1
-      : promoCode === "PD20"
+      : !workspaceSlug && promoCode === "PD20"
         ? 0.2
         : referralCheck?.valid
           ? referralCheck.discountPercent / 100
@@ -303,6 +307,7 @@ function CheckoutContent() {
         shippingAddress: form,
         items,
         ...(promoCode ? { promoCode } : {}),
+        ...workspaceArgs,
       });
       setCurrentOrderId(order.orderId);
       setCapturedTotal(order.total);
@@ -312,7 +317,7 @@ function CheckoutContent() {
           orderId: order.orderId,
           email: email.trim(),
           amount: order.total,
-          callbackUrl: `${window.location.origin}/order/confirm?orderId=${encodeURIComponent(order.orderId)}`,
+          callbackUrl: `${window.location.origin}${workspacePath(workspaceSlug, `/order/confirm?orderId=${encodeURIComponent(order.orderId)}`)}`,
         });
         await clearCart();
         window.location.assign(result.authorizationUrl);
@@ -342,7 +347,7 @@ function CheckoutContent() {
     stopPolling();
     setMpesaModal(false);
     if (mpesaStatus === "success" && currentOrderId) {
-      navigate(`/order/confirm?orderId=${currentOrderId}`);
+      navigate(workspacePath(workspaceSlug, `/order/confirm?orderId=${currentOrderId}`));
     }
   };
 
