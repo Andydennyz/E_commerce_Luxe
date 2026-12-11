@@ -22,10 +22,19 @@ export default defineSchema({
       v.literal("active"),
       v.literal("rejected"),
       v.literal("suspended"),
+      v.literal("archived"),
     ),
     createdBy: v.optional(v.id("users")),
     isDefault: v.optional(v.boolean()),
     reviewedAt: v.optional(v.number()),
+    archivedFromStatus: v.optional(
+      v.union(
+        v.literal("pending"),
+        v.literal("active"),
+        v.literal("rejected"),
+        v.literal("suspended"),
+      ),
+    ),
   })
     .index("by_slug", ["slug"])
     .index("by_status", ["status"])
@@ -60,6 +69,25 @@ export default defineSchema({
     .index("by_workspace", ["workspaceId"])
     .index("by_workspace_and_email", ["workspaceId", "email"])
     .index("by_workspace_and_status", ["workspaceId", "status"]),
+
+  workspaceAuditLog: defineTable({
+    workspaceId: v.id("workspaces"),
+    actorId: v.id("users"),
+    actorName: v.string(),
+    actorEmail: v.string(),
+    action: v.union(
+      v.literal("requested"),
+      v.literal("approved"),
+      v.literal("declined"),
+      v.literal("status_changed"),
+      v.literal("archived"),
+      v.literal("restored"),
+      v.literal("renamed"),
+      v.literal("ownership_transferred"),
+    ),
+    summary: v.string(),
+    createdAt: v.number(),
+  }).index("by_workspace_and_createdAt", ["workspaceId", "createdAt"]),
 
   categories: defineTable({
     workspaceId: v.optional(v.id("workspaces")),

@@ -11,7 +11,7 @@ interface WorkspaceContextValue {
     _id: Id<"workspaces">;
     name: string;
     slug: string;
-    status: "pending" | "active" | "rejected" | "suspended";
+    status: "pending" | "active" | "rejected" | "suspended" | "archived";
     isDefault: boolean;
   } | null | undefined;
 }

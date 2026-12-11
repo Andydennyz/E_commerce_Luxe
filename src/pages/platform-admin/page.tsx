@@ -1,8 +1,20 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Authenticated, Unauthenticated, useMutation, useQuery } from "convex/react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
-import { Check, ExternalLink, Shield, Store, X } from "lucide-react";
+import {
+  Archive,
+  Check,
+  ChevronDown,
+  ExternalLink,
+  History,
+  Pencil,
+  RotateCcw,
+  Shield,
+  Store,
+  UserRoundCog,
+  X,
+} from "lucide-react";
 import { api } from "@/convex/_generated/api.js";
 import type { Id } from "@/convex/_generated/dataModel.d.ts";
 import GlassCard from "@/components/glass-card.tsx";
@@ -18,6 +30,10 @@ function PlatformAdminConsole() {
   const ensureDefault = useMutation(api.workspaces.ensureDefault);
   const reviewRequest = useMutation(api.workspaces.reviewRequest);
   const setWorkspaceStatus = useMutation(api.workspaces.setWorkspaceStatus);
+  const archiveWorkspace = useMutation(api.workspaces.archiveWorkspace);
+  const restoreWorkspace = useMutation(api.workspaces.restoreWorkspace);
+  const renameWorkspace = useMutation(api.workspaces.renameWorkspace);
+  const transferOwnership = useMutation(api.workspaces.transferWorkspaceOwnership);
 
   useEffect(() => {
     if (isPlatformAdmin) {
@@ -82,6 +98,49 @@ function PlatformAdminConsole() {
     }
   };
 
+  const archive = async (workspaceId: Id<"workspaces">) => {
+    try {
+      await archiveWorkspace({ workspaceId });
+      toast.success("Workspace archived; its data is retained");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Unable to archive workspace");
+    }
+  };
+
+  const restore = async (workspaceId: Id<"workspaces">) => {
+    try {
+      await restoreWorkspace({ workspaceId });
+      toast.success("Workspace restored");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Unable to restore workspace");
+    }
+  };
+
+  const rename = async (workspaceId: Id<"workspaces">, name: string) => {
+    try {
+      await renameWorkspace({ workspaceId, name });
+      toast.success("Workspace renamed");
+      return true;
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Unable to rename workspace");
+      return false;
+    }
+  };
+
+  const transfer = async (
+    workspaceId: Id<"workspaces">,
+    newOwnerId: Id<"users">,
+  ) => {
+    try {
+      await transferOwnership({ workspaceId, newOwnerId });
+      toast.success("Workspace ownership transferred");
+      return true;
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Unable to transfer ownership");
+      return false;
+    }
+  };
+
   const requests = workspaces.filter((workspace) => workspace.status === "pending");
   const managedWorkspaces = workspaces.filter((workspace) => workspace.status !== "pending");
 
@@ -114,6 +173,13 @@ function PlatformAdminConsole() {
               workspace={workspace}
               onApprove={() => void decide(workspace._id, "approve")}
               onReject={() => void decide(workspace._id, "reject")}
+              onArchive={() => {
+                if (window.confirm(`Archive "${workspace.name}"? Its storefront will be disabled, but its data will be retained and can be restored.`)) {
+                  void archive(workspace._id);
+                }
+              }}
+              onRename={(name) => rename(workspace._id, name)}
+              onTransfer={(userId) => transfer(workspace._id, userId)}
             />
           ))}
         </section>
@@ -127,6 +193,14 @@ function PlatformAdminConsole() {
               onActivate={() => void setStatus(workspace._id, "active")}
               onSuspend={() => void setStatus(workspace._id, "suspended")}
               onReject={() => void setStatus(workspace._id, "rejected")}
+              onArchive={() => {
+                if (window.confirm(`Archive "${workspace.name}"? Its storefront will be disabled, but its data will be retained and can be restored.`)) {
+                  void archive(workspace._id);
+                }
+              }}
+              onRestore={() => void restore(workspace._id)}
+              onRename={(name) => rename(workspace._id, name)}
+              onTransfer={(userId) => transfer(workspace._id, userId)}
             />
           ))}
         </section>
@@ -140,7 +214,7 @@ type WorkspaceCardProps = {
     _id: Id<"workspaces">;
     name: string;
     slug: string;
-    status: "pending" | "active" | "rejected" | "suspended";
+    status: "pending" | "active" | "rejected" | "suspended" | "archived";
     isDefault: boolean;
     requesterName: string | null;
     requesterEmail: string | null;
@@ -149,6 +223,10 @@ type WorkspaceCardProps = {
   onReject?: () => void;
   onActivate?: () => void;
   onSuspend?: () => void;
+  onArchive?: () => void;
+  onRestore?: () => void;
+  onRename?: (name: string) => Promise<boolean>;
+  onTransfer?: (userId: Id<"users">) => Promise<boolean>;
 };
 
 function WorkspaceCard({
@@ -157,7 +235,35 @@ function WorkspaceCard({
   onReject,
   onActivate,
   onSuspend,
+  onArchive,
+  onRestore,
+  onRename,
+  onTransfer,
 }: WorkspaceCardProps) {
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [editingName, setEditingName] = useState(false);
+  const [name, setName] = useState(workspace.name);
+  const [selectedOwner, setSelectedOwner] = useState("");
+  const details = useQuery(
+    api.workspaces.getWorkspaceManagementDetails,
+    detailsOpen && !workspace.isDefault ? { workspaceId: workspace._id } : "skip",
+  );
+
+  useEffect(() => setName(workspace.name), [workspace.name]);
+
+  const submitName = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (onRename && await onRename(name)) setEditingName(false);
+  };
+
+  const transferOwner = async () => {
+    if (!selectedOwner || !onTransfer) return;
+    const member = details?.members.find((candidate) => candidate.userId === selectedOwner);
+    if (!member) return;
+    if (!window.confirm(`Transfer ownership of "${workspace.name}" to ${member.name ?? member.email ?? "this member"}?`)) return;
+    if (await onTransfer(member.userId)) setSelectedOwner("");
+  };
+
   return (
     <GlassCard className="flex flex-col gap-4 p-5 md:flex-row md:items-center">
       <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-sm border border-primary/30 bg-primary/10">
@@ -216,6 +322,120 @@ function WorkspaceCard({
             <button type="button" onClick={onActivate} className="rounded-sm border border-primary/30 px-3 py-2 text-xs uppercase tracking-wider text-primary">
               Activate
             </button>
+          )}
+          {workspace.status === "archived" && onRestore && (
+            <button type="button" onClick={onRestore} className="inline-flex items-center gap-1 rounded-sm border border-primary/30 px-3 py-2 text-xs uppercase tracking-wider text-primary">
+              <RotateCcw className="h-3.5 w-3.5" /> Restore
+            </button>
+          )}
+          {workspace.status !== "archived" && onArchive && (
+            <button type="button" onClick={onArchive} className="inline-flex items-center gap-1 rounded-sm border border-destructive/30 px-3 py-2 text-xs uppercase tracking-wider text-destructive">
+              <Archive className="h-3.5 w-3.5" /> Archive
+            </button>
+          )}
+          {onRename && (
+            <button
+              type="button"
+              onClick={() => setEditingName((value) => !value)}
+              className="inline-flex items-center gap-1 rounded-sm border border-border px-3 py-2 text-xs uppercase tracking-wider text-muted-foreground hover:text-primary"
+            >
+              <Pencil className="h-3.5 w-3.5" /> Rename
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setDetailsOpen((value) => !value)}
+            aria-expanded={detailsOpen}
+            className="inline-flex items-center gap-1 rounded-sm border border-border px-3 py-2 text-xs uppercase tracking-wider text-muted-foreground hover:text-primary"
+          >
+            <History className="h-3.5 w-3.5" /> History & team
+            <ChevronDown className={`h-3.5 w-3.5 transition-transform ${detailsOpen ? "rotate-180" : ""}`} />
+          </button>
+        </div>
+      )}
+      {!workspace.isDefault && editingName && onRename && (
+        <form onSubmit={(event) => void submitName(event)} className="flex w-full gap-2">
+          <input
+            aria-label="Workspace display name"
+            required
+            minLength={2}
+            maxLength={60}
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            className="min-w-0 flex-1 rounded-sm border border-border bg-secondary px-3 py-2 text-sm"
+          />
+          <button type="submit" className="rounded-sm border border-primary/30 px-3 py-2 text-xs uppercase text-primary">
+            Save name
+          </button>
+        </form>
+      )}
+      {!workspace.isDefault && detailsOpen && (
+        <div className="w-full border-t border-border pt-4">
+          {details === undefined ? (
+            <p className="text-sm text-muted-foreground">Loading management details...</p>
+          ) : !details ? (
+            <p className="text-sm text-muted-foreground">Management details are unavailable.</p>
+          ) : (
+            <div className="grid gap-6 lg:grid-cols-2">
+              <section className="space-y-3">
+                <h3 className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest">
+                  <UserRoundCog className="h-4 w-4 text-primary" /> Team and ownership
+                </h3>
+                <div className="space-y-2">
+                  {details.members.map((member) => (
+                    <div key={member.userId} className="rounded-sm border border-border p-3 text-sm">
+                      <p className="font-semibold">
+                        {member.name ?? member.email ?? "Workspace member"}
+                        {member.isOwner && <span className="ml-2 text-xs text-primary">Owner</span>}
+                      </p>
+                      <p className="text-xs text-muted-foreground">{member.email ?? "No email"} · {member.role}</p>
+                    </div>
+                  ))}
+                </div>
+                {onTransfer && (
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <select
+                      aria-label="Choose new workspace owner"
+                      value={selectedOwner}
+                      onChange={(event) => setSelectedOwner(event.target.value)}
+                      className="min-w-0 flex-1 rounded-sm border border-border bg-secondary px-3 py-2 text-sm"
+                    >
+                      <option value="">Transfer ownership to a member...</option>
+                      {details.members.filter((member) => !member.isOwner).map((member) => (
+                        <option key={member.userId} value={member.userId}>
+                          {member.name ?? member.email ?? member.userId}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => void transferOwner()}
+                      disabled={!selectedOwner}
+                      className="rounded-sm border border-primary/30 px-3 py-2 text-xs uppercase text-primary disabled:opacity-50"
+                    >
+                      Transfer owner
+                    </button>
+                  </div>
+                )}
+              </section>
+              <section className="space-y-3">
+                <h3 className="text-xs font-bold uppercase tracking-widest">Management history</h3>
+                {details.history.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No management activity recorded yet.</p>
+                ) : (
+                  <ol className="max-h-80 space-y-3 overflow-y-auto">
+                    {details.history.map((entry, index) => (
+                      <li key={`${entry.createdAt}-${index}`} className="border-l border-primary/30 pl-3">
+                        <p className="text-sm">{entry.summary}</p>
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          {entry.actorName} · {entry.actorEmail} · {new Date(entry.createdAt).toLocaleString()}
+                        </p>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </section>
+            </div>
           )}
         </div>
       )}

@@ -13,7 +13,18 @@ const workspaceStatus = v.union(
   v.literal("active"),
   v.literal("rejected"),
   v.literal("suspended"),
+  v.literal("archived"),
 );
+
+type WorkspaceAuditAction =
+  | "requested"
+  | "approved"
+  | "declined"
+  | "status_changed"
+  | "archived"
+  | "restored"
+  | "renamed"
+  | "ownership_transferred";
 
 const workspaceSummary = v.object({
   _id: v.id("workspaces"),
@@ -41,6 +52,24 @@ async function getPlatformAdmin(ctx: MutationCtx | QueryCtx) {
     .withIndex("by_token", (q) => q.eq("tokenIdentifier", identity.tokenIdentifier))
     .unique();
   return isPlatformAdminUser(user, identity.email) ? user : null;
+}
+
+async function recordWorkspaceEvent(
+  ctx: MutationCtx,
+  workspaceId: Doc<"workspaces">["_id"],
+  actor: Doc<"users">,
+  action: WorkspaceAuditAction,
+  summary: string,
+) {
+  await ctx.db.insert("workspaceAuditLog", {
+    workspaceId,
+    actorId: actor._id,
+    actorName: actor.name ?? actor.email ?? "Platform owner",
+    actorEmail: actor.email ?? "",
+    action,
+    summary,
+    createdAt: Date.now(),
+  });
 }
 
 async function ensureWorkspaceOwnerMembership(
@@ -149,6 +178,13 @@ export const requestWorkspace = mutation({
       status: "pending",
       createdBy: user._id,
     });
+    await recordWorkspaceEvent(
+      ctx,
+      workspaceId,
+      user,
+      "requested",
+      `Workspace request submitted as "${name}".`,
+    );
     return { workspaceId, slug };
   },
 });
@@ -233,7 +269,8 @@ export const reviewRequest = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    if (!(await getPlatformAdmin(ctx))) {
+    const actor = await getPlatformAdmin(ctx);
+    if (!actor) {
       throw new Error("Only platform admins can review workspace requests");
     }
 
@@ -250,7 +287,16 @@ export const reviewRequest = mutation({
       reviewedAt: Date.now(),
     });
 
-    if (args.decision === "approve") await ensureWorkspaceOwnerMembership(ctx, workspace);
+    if (args.decision === "approve") {
+      await ensureWorkspaceOwnerMembership(ctx, workspace);
+    }
+    await recordWorkspaceEvent(
+      ctx,
+      workspace._id,
+      actor,
+      args.decision === "approve" ? "approved" : "declined",
+      `Workspace request ${args.decision === "approve" ? "approved" : "declined"}.`,
+    );
     return null;
   },
 });
@@ -321,12 +367,16 @@ export const setWorkspaceStatus = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    if (!(await getPlatformAdmin(ctx))) {
+    const actor = await getPlatformAdmin(ctx);
+    if (!actor) {
       throw new Error("Only platform owners can manage workspaces");
     }
     const workspace = await ctx.db.get(args.workspaceId);
     if (!workspace || workspace.isDefault) {
       throw new Error("Client workspace not found");
+    }
+    if (workspace.status === "archived") {
+      throw new Error("Restore this workspace before changing its status");
     }
     await ctx.db.patch(workspace._id, {
       status: args.status,
@@ -335,7 +385,231 @@ export const setWorkspaceStatus = mutation({
     if (args.status === "active") {
       await ensureWorkspaceOwnerMembership(ctx, workspace);
     }
+    await recordWorkspaceEvent(
+      ctx,
+      workspace._id,
+      actor,
+      "status_changed",
+      `Workspace status changed from ${workspace.status} to ${args.status}.`,
+    );
     return null;
+  },
+});
+
+export const archiveWorkspace = mutation({
+  args: { workspaceId: v.id("workspaces") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const actor = await getPlatformAdmin(ctx);
+    if (!actor) throw new Error("Only platform owners can archive workspaces");
+    const workspace = await ctx.db.get(args.workspaceId);
+    if (!workspace || workspace.isDefault) {
+      throw new Error("Client workspace not found");
+    }
+    if (workspace.status === "archived") {
+      throw new Error("This workspace is already archived");
+    }
+    await ctx.db.patch(workspace._id, {
+      status: "archived",
+      archivedFromStatus: workspace.status,
+      reviewedAt: Date.now(),
+    });
+    await recordWorkspaceEvent(
+      ctx,
+      workspace._id,
+      actor,
+      "archived",
+      `Workspace archived from ${workspace.status}; its data is retained.`,
+    );
+    return null;
+  },
+});
+
+export const restoreWorkspace = mutation({
+  args: { workspaceId: v.id("workspaces") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const actor = await getPlatformAdmin(ctx);
+    if (!actor) throw new Error("Only platform owners can restore workspaces");
+    const workspace = await ctx.db.get(args.workspaceId);
+    if (!workspace || workspace.isDefault || workspace.status !== "archived") {
+      throw new Error("Archived client workspace not found");
+    }
+    const status = workspace.archivedFromStatus ?? "active";
+    await ctx.db.patch(workspace._id, {
+      status,
+      archivedFromStatus: undefined,
+      reviewedAt: Date.now(),
+    });
+    if (status === "active") await ensureWorkspaceOwnerMembership(ctx, workspace);
+    await recordWorkspaceEvent(
+      ctx,
+      workspace._id,
+      actor,
+      "restored",
+      `Workspace restored to ${status}; its data was retained.`,
+    );
+    return null;
+  },
+});
+
+export const renameWorkspace = mutation({
+  args: {
+    workspaceId: v.id("workspaces"),
+    name: v.string(),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const actor = await getPlatformAdmin(ctx);
+    if (!actor) throw new Error("Only platform owners can rename workspaces");
+    const workspace = await ctx.db.get(args.workspaceId);
+    if (!workspace || workspace.isDefault) {
+      throw new Error("Client workspace not found");
+    }
+    const name = args.name.trim();
+    if (name.length < 2 || name.length > 60) {
+      throw new Error("Workspace name must be 2–60 characters");
+    }
+    if (name === workspace.name) return null;
+    await ctx.db.patch(workspace._id, { name });
+    await recordWorkspaceEvent(
+      ctx,
+      workspace._id,
+      actor,
+      "renamed",
+      `Workspace name changed from "${workspace.name}" to "${name}".`,
+    );
+    return null;
+  },
+});
+
+export const transferWorkspaceOwnership = mutation({
+  args: {
+    workspaceId: v.id("workspaces"),
+    newOwnerId: v.id("users"),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const actor = await getPlatformAdmin(ctx);
+    if (!actor) throw new Error("Only platform owners can transfer workspace ownership");
+    const workspace = await ctx.db.get(args.workspaceId);
+    if (!workspace || workspace.isDefault) {
+      throw new Error("Client workspace not found");
+    }
+    if (workspace.createdBy === args.newOwnerId) {
+      throw new Error("This user already owns the workspace");
+    }
+    const newOwner = await ctx.db.get(args.newOwnerId);
+    if (!newOwner) throw new Error("Workspace member not found");
+    const newOwnerMembership = await ctx.db
+      .query("workspaceMemberships")
+      .withIndex("by_user_and_workspace", (q) =>
+        q.eq("userId", newOwner._id).eq("workspaceId", workspace._id),
+      )
+      .unique();
+    if (!newOwnerMembership) {
+      throw new Error("The new owner must already be a workspace member");
+    }
+
+    if (workspace.createdBy) {
+      const previousOwnerMembership = await ctx.db
+        .query("workspaceMemberships")
+        .withIndex("by_user_and_workspace", (q) =>
+          q.eq("userId", workspace.createdBy!).eq("workspaceId", workspace._id),
+        )
+        .unique();
+      if (previousOwnerMembership?.role === "admin") {
+        await ctx.db.patch(previousOwnerMembership._id, { role: "staff" });
+      }
+    }
+    if (newOwnerMembership.role !== "admin") {
+      await ctx.db.patch(newOwnerMembership._id, { role: "admin" });
+    }
+    await ctx.db.patch(workspace._id, { createdBy: newOwner._id });
+    await recordWorkspaceEvent(
+      ctx,
+      workspace._id,
+      actor,
+      "ownership_transferred",
+      `Workspace ownership transferred to ${newOwner.name ?? newOwner.email ?? "a team member"}.`,
+    );
+    return null;
+  },
+});
+
+export const getWorkspaceManagementDetails = query({
+  args: { workspaceId: v.id("workspaces") },
+  returns: v.union(
+    v.null(),
+    v.object({
+      members: v.array(
+        v.object({
+          userId: v.id("users"),
+          name: v.union(v.string(), v.null()),
+          email: v.union(v.string(), v.null()),
+          role: v.union(v.literal("admin"), v.literal("staff")),
+          isOwner: v.boolean(),
+        }),
+      ),
+      history: v.array(
+        v.object({
+          actorName: v.string(),
+          actorEmail: v.string(),
+          action: v.union(
+            v.literal("requested"),
+            v.literal("approved"),
+            v.literal("declined"),
+            v.literal("status_changed"),
+            v.literal("archived"),
+            v.literal("restored"),
+            v.literal("renamed"),
+            v.literal("ownership_transferred"),
+          ),
+          summary: v.string(),
+          createdAt: v.number(),
+        }),
+      ),
+    }),
+  ),
+  handler: async (ctx, args) => {
+    if (!(await getPlatformAdmin(ctx))) return null;
+    const workspace = await ctx.db.get(args.workspaceId);
+    if (!workspace || workspace.isDefault) return null;
+    const [memberships, history] = await Promise.all([
+      ctx.db
+        .query("workspaceMemberships")
+        .withIndex("by_workspace", (q) => q.eq("workspaceId", workspace._id))
+        .take(100),
+      ctx.db
+        .query("workspaceAuditLog")
+        .withIndex("by_workspace_and_createdAt", (q) =>
+          q.eq("workspaceId", workspace._id),
+        )
+        .order("desc")
+        .take(50),
+    ]);
+    const members = await Promise.all(
+      memberships.map(async (membership) => {
+        const user = await ctx.db.get(membership.userId);
+        return {
+          userId: membership.userId,
+          name: user?.name ?? null,
+          email: user?.email ?? null,
+          role: membership.role,
+          isOwner: workspace.createdBy === membership.userId,
+        };
+      }),
+    );
+    return {
+      members,
+      history: history.map(({ actorName, actorEmail, action, summary, createdAt }) => ({
+        actorName,
+        actorEmail,
+        action,
+        summary,
+        createdAt,
+      })),
+    };
   },
 });
 
