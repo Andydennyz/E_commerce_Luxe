@@ -5,10 +5,10 @@ services:
       dockerfile: Dockerfile
       args:
         VITE_HERCULES_WEBSITE_ID: ${VITE_HERCULES_WEBSITE_ID}
-        VITE_HERCULES_OIDC_AUTHORITY: ${VITE_HERCULES_OIDC_AUTHORITY}
-        VITE_HERCULES_OIDC_CLIENT_ID: ${VITE_HERCULES_OIDC_CLIENT_ID}
-        VITE_CONVEX_URL: ${VITE_CONVEX_URL}
-        VITE_CONVEX_SITE_URL: ${VITE_CONVEX_SITE_URL}
+        VITE_HERCULES_OIDC_AUTHORITY: ${VITE_HERCULES_OIDC_AUTHORITY:-https://01krec5cscqa0w7q8c9khs9134.hercules-auth.com}
+        VITE_HERCULES_OIDC_CLIENT_ID: ${VITE_HERCULES_OIDC_CLIENT_ID:-QSPyWiBryEoKblluBhtOgorDpqxLcgth}
+        VITE_CONVEX_URL: ${VITE_CONVEX_URL:-https://ideal-octopus-134.convex.cloud}
+        VITE_CONVEX_SITE_URL: ${VITE_CONVEX_SITE_URL:-https://ideal-octopus-134.convex.site}
 
     container_name: ecommerce-luxe
 
