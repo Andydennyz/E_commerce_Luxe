@@ -1,11 +1,22 @@
 import { motion } from "motion/react";
 import { Link } from "react-router-dom";
-import { Zap, Shield, RefreshCw, Globe, ArrowRight, Star } from "lucide-react";
+import {
+  Zap,
+  Shield,
+  RefreshCw,
+  Globe,
+  ArrowRight,
+  ExternalLink,
+  Star,
+} from "lucide-react";
 import { useQuery } from "convex/react";
 import GlassCard from "@/components/glass-card.tsx";
 import { api } from "@/convex/_generated/api.js";
 import { DEFAULT_ABOUT_CONTENT, DEFAULT_TEAM_MEMBERS } from "@/lib/about-defaults.ts";
 import { useWorkspace, workspacePath } from "@/components/providers/workspace.tsx";
+
+const PORTFOLIO_URL =
+  "https://dev-andy-portfolio.astrid-downloader.workers.dev/";
 
 export default function AboutPage() {
   const { slug, name } = useWorkspace();
@@ -75,7 +86,7 @@ export default function AboutPage() {
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.3 }}
-            className="mt-8"
+            className="mt-8 flex flex-wrap justify-center gap-3"
           >
             <Link
               to={workspacePath(slug, "/shop")}
@@ -83,6 +94,16 @@ export default function AboutPage() {
             >
               Shop Now <ArrowRight className="w-4 h-4" />
             </Link>
+            {!slug && (
+              <a
+                href={PORTFOLIO_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 px-8 py-4 border border-primary/50 text-primary font-bold uppercase tracking-widest text-sm rounded-sm hover:bg-primary/10 hover:border-primary transition-all"
+              >
+                View My Portfolio <ExternalLink className="w-4 h-4" />
+              </a>
+            )}
           </motion.div>
         </div>
       </section>

@@ -397,17 +397,29 @@ export const listSocialLinks = query({
     if (args.workspaceSlug) {
       const workspace = await findWorkspaceBySlug(ctx, args.workspaceSlug);
       if (!workspace || workspace.status !== "active") return [];
-      return await ctx.db
+      const links = await ctx.db
         .query("aboutSocialLinks")
         .withIndex("by_workspace_and_order", (q) => q.eq("workspaceId", workspace._id))
         .take(8);
+      return links.map(({ platform, url, order, active }) => ({
+        platform,
+        url,
+        order,
+        active,
+      }));
     }
-    return await ctx.db
+    const links = await ctx.db
       .query("aboutSocialLinks")
       .withIndex("by_workspace_and_order", (q) =>
         q.eq("workspaceId", undefined),
       )
       .take(8);
+    return links.map(({ platform, url, order, active }) => ({
+      platform,
+      url,
+      order,
+      active,
+    }));
   },
 });
 
