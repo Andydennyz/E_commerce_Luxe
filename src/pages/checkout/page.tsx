@@ -201,7 +201,7 @@ function CheckoutContent() {
   const [form, setForm] = useState({
     fullName: "", phone: "", location: "", destination: "",
   });
-  const [paymentMethod, setPaymentMethod] = useState<"mpesa" | "paystack">("mpesa");
+  const [paymentMethod, setPaymentMethod] = useState<"mpesa" | "paystack">("paystack");
   const [email, setEmail] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -414,7 +414,8 @@ function CheckoutContent() {
               >
                 Payment Method
               </h2>
-              <div className="grid sm:grid-cols-2 gap-3">
+              <div className="grid gap-3">
+                {/* M-Pesa is temporarily disabled. Restore this button when STK Push is configured.
                 <button
                   type="button"
                   aria-pressed={paymentMethod === "mpesa"}
@@ -432,6 +433,7 @@ function CheckoutContent() {
                     <span className="text-xs text-muted-foreground">Send an STK Push to your phone.</span>
                   </span>
                 </button>
+                */}
                 <button
                   type="button"
                   aria-pressed={paymentMethod === "paystack"}

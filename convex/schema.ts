@@ -243,6 +243,7 @@ export default defineSchema({
     mpesaMerchantRequestId: v.optional(v.string()),
     mpesaReceiptNumber: v.optional(v.string()),
     paystackReference: v.optional(v.string()),
+    customerReceivedAt: v.optional(v.number()),
     shippingAddress: v.object({
       fullName: v.string(),
       phone: v.string(),

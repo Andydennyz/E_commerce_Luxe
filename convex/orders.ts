@@ -516,6 +516,57 @@ export const updateOrderStatus = mutation({
   },
 });
 
+export const markOrderReceived = mutation({
+  args: {
+    orderId: v.id("orders"),
+    workspaceSlug: v.optional(v.string()),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) throw new Error("Unauthorized");
+
+    const user = await ctx.db
+      .query("users")
+      .withIndex("by_token", (q) =>
+        q.eq("tokenIdentifier", identity.tokenIdentifier),
+      )
+      .unique();
+    if (!user) throw new Error("User not found");
+
+    const order = await ctx.db.get(args.orderId);
+    if (!order || order.userId !== user._id) {
+      throw new Error("Order does not belong to your account");
+    }
+
+    const workspace = args.workspaceSlug
+      ? await findWorkspaceBySlug(ctx, args.workspaceSlug)
+      : null;
+    if (
+      args.workspaceSlug &&
+      (!workspace ||
+        workspace.status !== "active" ||
+        order.workspaceId !== workspace._id)
+    ) {
+      throw new Error("Order does not belong to this workspace");
+    }
+    if (!args.workspaceSlug && order.workspaceId !== undefined) {
+      throw new Error("Order does not belong to PD STORES");
+    }
+    if (order.status !== "delivered") {
+      throw new Error("You can confirm receipt after the order is delivered");
+    }
+    if (order.customerReceivedAt) {
+      return null;
+    }
+
+    await ctx.db.patch(order._id, {
+      customerReceivedAt: Date.now(),
+    });
+    return null;
+  },
+});
+
 export const getAdminStats = query({
   args: { workspaceSlug: v.optional(v.string()) },
   handler: async (ctx, args) => {

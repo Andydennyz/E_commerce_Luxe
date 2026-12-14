@@ -288,6 +288,11 @@ function OrdersTab() {
                   <span className={cn("text-xs px-2 py-0.5 rounded-sm border font-bold uppercase tracking-wider", STATUS_COLORS[order.paymentStatus === "paid" ? "delivered" : "pending"])}>
                     {order.paymentStatus}
                   </span>
+                  {order.customerReceivedAt && (
+                    <span className="text-xs px-2 py-0.5 rounded-sm border border-accent/30 bg-accent/10 text-accent font-bold uppercase tracking-wider">
+                      Customer received
+                    </span>
+                  )}
                   <select
                     value={order.status}
                     onChange={async (e) => {

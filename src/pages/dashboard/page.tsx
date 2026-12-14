@@ -1,10 +1,27 @@
 import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import { Authenticated, AuthLoading, Unauthenticated } from "convex/react";
 import { api } from "@/convex/_generated/api.js";
+import type { Doc } from "@/convex/_generated/dataModel.d.ts";
 import { Link } from "react-router-dom";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Activity, Heart, PackageCheck, ShoppingBag, Copy, Share2, Gift } from "lucide-react";
+import {
+  Activity,
+  CheckCircle2,
+  CircleCheck,
+  Clock3,
+  Copy,
+  FileText,
+  Gift,
+  Heart,
+  PackageCheck,
+  ReceiptText,
+  Share2,
+  ShoppingBag,
+  Truck,
+  XCircle,
+} from "lucide-react";
+import { jsPDF } from "jspdf";
 import { SignInButton } from "@/components/ui/signin.tsx";
 import GlassCard from "@/components/glass-card.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
@@ -24,6 +41,176 @@ function formatDate(timestamp: number) {
   }).format(timestamp);
 }
 
+type OrderStatus = Doc<"orders">["status"];
+
+const ORDER_STEPS: Exclude<OrderStatus, "cancelled">[] = [
+  "pending",
+  "confirmed",
+  "processing",
+  "shipped",
+  "delivered",
+];
+
+function statusLabel(status: string) {
+  return status.charAt(0).toUpperCase() + status.slice(1);
+}
+
+function downloadOrderDocument(
+  order: Doc<"orders">,
+  items: Doc<"orderItems">[],
+  kind: "invoice" | "receipt",
+) {
+  const doc = new jsPDF({ unit: "mm", format: "a4" });
+  const title = kind === "receipt" ? "PAYMENT RECEIPT" : "INVOICE";
+  const margin = 18;
+  let y = 24;
+
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(22);
+  doc.text(title, margin, y);
+  y += 10;
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(10);
+  doc.text(`Order #${order._id}`, margin, y);
+  doc.text(`Date: ${formatDate(order._creationTime)}`, 192 - margin, y, {
+    align: "right",
+  });
+  y += 8;
+  doc.text(`Payment: ${statusLabel(order.paymentStatus)}`, margin, y);
+  doc.text(`Order status: ${statusLabel(order.status)}`, 192 - margin, y, {
+    align: "right",
+  });
+  y += 12;
+
+  doc.setFont("helvetica", "bold");
+  doc.text("BILL TO", margin, y);
+  y += 6;
+  doc.setFont("helvetica", "normal");
+  doc.text(order.shippingAddress.fullName, margin, y);
+  y += 5;
+  doc.text(order.shippingAddress.phone, margin, y);
+  y += 5;
+  const destination = [
+    order.shippingAddress.destination,
+    order.shippingAddress.location,
+    order.shippingAddress.address,
+    order.shippingAddress.city,
+    order.shippingAddress.country,
+  ]
+    .filter(Boolean)
+    .join(", ");
+  const destinationLines = doc.splitTextToSize(destination || "-", 100);
+  doc.text(destinationLines, margin, y);
+  y += destinationLines.length * 5 + 8;
+
+  doc.setFont("helvetica", "bold");
+  doc.text("ITEM", margin, y);
+  doc.text("QTY", 135, y);
+  doc.text("AMOUNT", 192 - margin, y, { align: "right" });
+  y += 3;
+  doc.setLineWidth(0.3);
+  doc.line(margin, y, 192 - margin, y);
+  y += 7;
+
+  doc.setFont("helvetica", "normal");
+  for (const item of items) {
+    const itemName = doc.splitTextToSize(item.productName, 92);
+    doc.text(itemName, margin, y);
+    doc.text(String(item.quantity), 135, y);
+    doc.text(
+      `Ksh ${(item.price * item.quantity).toFixed(2)}`,
+      192 - margin,
+      y,
+      { align: "right" },
+    );
+    y += itemName.length * 5 + 6;
+  }
+
+  y += 4;
+  doc.line(margin, y, 192 - margin, y);
+  y += 8;
+  doc.setFont("helvetica", "normal");
+  doc.text("Subtotal", margin, y);
+  doc.text(`Ksh ${order.subtotal.toFixed(2)}`, 192 - margin, y, {
+    align: "right",
+  });
+  y += 6;
+  doc.text("Delivery", margin, y);
+  doc.text(`Ksh ${order.deliveryFee.toFixed(2)}`, 192 - margin, y, {
+    align: "right",
+  });
+  y += 6;
+  doc.text("Discount", margin, y);
+  doc.text(`Ksh ${order.discount.toFixed(2)}`, 192 - margin, y, {
+    align: "right",
+  });
+  y += 8;
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(12);
+  doc.text("TOTAL", margin, y);
+  doc.text(`Ksh ${order.total.toFixed(2)}`, 192 - margin, y, {
+    align: "right",
+  });
+
+  if (order.paystackReference) {
+    y += 12;
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9);
+    doc.text(`Payment reference: ${order.paystackReference}`, margin, y);
+  }
+
+  doc.save(`${kind}-${order._id}.pdf`);
+}
+
+function OrderStatusTimeline({ status }: { status: OrderStatus }) {
+  if (status === "cancelled") {
+    return (
+      <div className="flex items-center gap-2 text-destructive text-sm">
+        <XCircle className="w-4 h-4" />
+        This order was cancelled.
+      </div>
+    );
+  }
+
+  const currentStep = ORDER_STEPS.indexOf(status);
+  return (
+    <div className="grid grid-cols-5 gap-1">
+      {ORDER_STEPS.map((step, index) => {
+        const complete = index <= currentStep;
+        const Icon =
+          step === "pending"
+            ? Clock3
+            : step === "shipped"
+              ? Truck
+              : step === "delivered"
+                ? CircleCheck
+                : CheckCircle2;
+        return (
+          <div key={step} className="text-center">
+            <div
+              className={`mx-auto w-7 h-7 rounded-full border flex items-center justify-center ${
+                complete
+                  ? "bg-primary text-primary-foreground border-primary"
+                  : "border-border text-muted-foreground"
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5" />
+            </div>
+            <p
+              className={`mt-1 text-[10px] uppercase tracking-wide ${
+                complete ? "text-primary" : "text-muted-foreground"
+              }`}
+            >
+              {step}
+            </p>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function HistoryLoader() {
   return (
     <div className="space-y-3">
@@ -40,6 +227,7 @@ function UserDashboard() {
   const user = useQuery(api.users.getCurrentUser);
   const referral = useQuery(api.referrals.getMyReferralInfo, workspaceArgs);
   const ensureReferralCode = useMutation(api.referrals.ensureMyReferralCode);
+  const markOrderReceived = useMutation(api.orders.markOrderReceived);
   const orders = usePaginatedQuery(
     api.orders.listMyOrders,
     workspaceArgs,
@@ -51,6 +239,7 @@ function UserDashboard() {
     { initialNumItems: 20 },
   );
   const referralCodeRequested = useRef(false);
+  const [markingReceived, setMarkingReceived] = useState<string | null>(null);
 
   useEffect(() => {
     if (!user || referralCodeRequested.current) return;
@@ -100,9 +289,24 @@ function UserDashboard() {
     );
   }
 
-  const paidOrders = orders.results.filter(
-    ({ order }) => order.paymentStatus === "paid",
-  );
+  const customerOrders = orders.results;
+
+  const confirmReceived = async (orderId: Doc<"orders">["_id"]) => {
+    setMarkingReceived(orderId);
+    try {
+      await markOrderReceived({
+        orderId,
+        ...(workspaceSlug ? { workspaceSlug } : {}),
+      });
+      toast.success("Receipt confirmed. The store has been notified.");
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Unable to confirm receipt.",
+      );
+    } finally {
+      setMarkingReceived(null);
+    }
+  };
 
   return (
     <div className="space-y-10">
@@ -177,13 +381,13 @@ function UserDashboard() {
             Purchase History
           </h2>
         </div>
-        {paidOrders.length === 0 ? (
+        {customerOrders.length === 0 ? (
           <GlassCard className="p-6 text-sm text-muted-foreground">
-            No completed purchases yet.
+            No purchases yet.
           </GlassCard>
         ) : (
           <div className="space-y-3">
-            {paidOrders.map(({ order, items }) => (
+            {customerOrders.map(({ order, items }) => (
               <GlassCard key={order._id} className="p-4 md:p-5">
                 <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
                   <div>
@@ -197,6 +401,9 @@ function UserDashboard() {
                   <p className="font-black text-primary">
                     Ksh {order.total.toFixed(2)}
                   </p>
+                </div>
+                <div className="mt-5">
+                  <OrderStatusTimeline status={order.status} />
                 </div>
                 <div className="mt-4 space-y-2">
                   {items.map((item) => (
@@ -214,6 +421,49 @@ function UserDashboard() {
                       <span className="text-muted-foreground">×{item.quantity}</span>
                     </div>
                   ))}
+                </div>
+                <div className="mt-5 pt-4 border-t border-border/50 flex flex-col sm:flex-row sm:items-center gap-3">
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => downloadOrderDocument(order, items, "invoice")}
+                      className="flex items-center gap-2 px-3 py-2 border border-primary/40 rounded-sm text-xs uppercase tracking-wider text-primary hover:bg-primary/10"
+                    >
+                      <FileText className="w-4 h-4" />
+                      Download invoice
+                    </button>
+                    {order.paymentStatus === "paid" && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          downloadOrderDocument(order, items, "receipt")
+                        }
+                        className="flex items-center gap-2 px-3 py-2 border border-accent/40 rounded-sm text-xs uppercase tracking-wider text-accent hover:bg-accent/10"
+                      >
+                        <ReceiptText className="w-4 h-4" />
+                        Payment receipt
+                      </button>
+                    )}
+                  </div>
+                  {order.status === "delivered" &&
+                    (order.customerReceivedAt ? (
+                      <p className="sm:ml-auto flex items-center gap-2 text-xs text-accent">
+                        <CircleCheck className="w-4 h-4" />
+                        Receipt confirmed
+                      </p>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void confirmReceived(order._id)}
+                        disabled={markingReceived === order._id}
+                        className="sm:ml-auto flex items-center gap-2 px-3 py-2 bg-accent text-accent-foreground rounded-sm text-xs uppercase tracking-wider disabled:opacity-50"
+                      >
+                        <PackageCheck className="w-4 h-4" />
+                        {markingReceived === order._id
+                          ? "Confirming..."
+                          : "I received this item"}
+                      </button>
+                    ))}
                 </div>
               </GlassCard>
             ))}
