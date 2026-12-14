@@ -14,8 +14,10 @@ import {
   FileText,
   Gift,
   Heart,
+  MessageCircle,
   PackageCheck,
   ReceiptText,
+  Send,
   Share2,
   ShoppingBag,
   Truck,
@@ -228,6 +230,8 @@ function UserDashboard() {
   const referral = useQuery(api.referrals.getMyReferralInfo, workspaceArgs);
   const ensureReferralCode = useMutation(api.referrals.ensureMyReferralCode);
   const markOrderReceived = useMutation(api.orders.markOrderReceived);
+  const sendMessage = useMutation(api.messages.sendMyMessage);
+  const markMessagesRead = useMutation(api.messages.markMyMessagesRead);
   const orders = usePaginatedQuery(
     api.orders.listMyOrders,
     workspaceArgs,
@@ -238,8 +242,11 @@ function UserDashboard() {
     workspaceArgs,
     { initialNumItems: 20 },
   );
+  const messages = useQuery(api.messages.listMyMessages, workspaceArgs);
   const referralCodeRequested = useRef(false);
   const [markingReceived, setMarkingReceived] = useState<string | null>(null);
+  const [messageDraft, setMessageDraft] = useState("");
+  const [sendingMessage, setSendingMessage] = useState(false);
 
   useEffect(() => {
     if (!user || referralCodeRequested.current) return;
@@ -250,6 +257,18 @@ function UserDashboard() {
       toast.error("Unable to prepare your referral code. Please try again.");
     });
   }, [ensureReferralCode, user]);
+
+  useEffect(() => {
+    if (
+      messages?.some(
+        (message) =>
+          message.sender === "admin" &&
+          message.readByClientAt === undefined,
+      )
+    ) {
+      void markMessagesRead(workspaceArgs);
+    }
+  }, [markMessagesRead, messages, workspaceSlug]);
 
   const copyReferralCode = async () => {
     if (!referral?.code) return;
@@ -279,7 +298,12 @@ function UserDashboard() {
     }
   };
 
-  if (user === undefined || orders.status === "LoadingFirstPage" || activity.status === "LoadingFirstPage") {
+  if (
+    user === undefined ||
+    messages === undefined ||
+    orders.status === "LoadingFirstPage" ||
+    activity.status === "LoadingFirstPage"
+  ) {
     return (
       <div className="space-y-6">
         <Skeleton className="h-40 rounded-md" />
@@ -305,6 +329,25 @@ function UserDashboard() {
       );
     } finally {
       setMarkingReceived(null);
+    }
+  };
+
+  const handleSendMessage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!messageDraft.trim()) return;
+    setSendingMessage(true);
+    try {
+      await sendMessage({
+        text: messageDraft,
+        ...(workspaceSlug ? { workspaceSlug } : {}),
+      });
+      setMessageDraft("");
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Unable to send message",
+      );
+    } finally {
+      setSendingMessage(false);
     }
   };
 
@@ -370,6 +413,62 @@ function UserDashboard() {
           </div>
         </div>
       </GlassCard>
+
+      <section>
+        <div className="flex items-center gap-3 mb-5">
+          <MessageCircle className="w-5 h-5 text-primary" />
+          <h2
+            className="text-xl md:text-2xl font-black uppercase"
+            style={{ fontFamily: "Orbitron, sans-serif" }}
+          >
+            Messages
+          </h2>
+        </div>
+        <GlassCard className="p-4 md:p-5">
+          <div className="max-h-80 overflow-y-auto space-y-3 mb-4">
+            {messages.map((message) => (
+              <div
+                key={message._id}
+                className={`max-w-[85%] rounded-sm px-3 py-2 ${
+                  message.sender === "client"
+                    ? "ml-auto bg-primary/20 border border-primary/30"
+                    : "bg-secondary border border-border"
+                }`}
+              >
+                <p className="text-sm whitespace-pre-wrap break-words">
+                  {message.text}
+                </p>
+                <p className="mt-1 text-[10px] text-muted-foreground text-right">
+                  {message.sender === "admin" ? "Store" : "You"} ·{" "}
+                  {formatDate(message._creationTime)}
+                </p>
+              </div>
+            ))}
+            {messages.length === 0 && (
+              <p className="text-sm text-muted-foreground text-center py-8">
+                No messages yet. Ask the store a question below.
+              </p>
+            )}
+          </div>
+          <form onSubmit={handleSendMessage} className="flex gap-2">
+            <input
+              value={messageDraft}
+              onChange={(e) => setMessageDraft(e.target.value)}
+              maxLength={2000}
+              placeholder="Type a message to the store..."
+              className="flex-1 bg-secondary border border-border rounded-sm px-3 py-2 text-sm outline-none focus:border-primary"
+            />
+            <button
+              type="submit"
+              disabled={sendingMessage || !messageDraft.trim()}
+              className="px-4 py-2 bg-primary text-primary-foreground rounded-sm disabled:opacity-50"
+              aria-label="Send message"
+            >
+              <Send className="w-4 h-4" />
+            </button>
+          </form>
+        </GlassCard>
+      </section>
 
       <section>
         <div className="flex items-center gap-3 mb-5">

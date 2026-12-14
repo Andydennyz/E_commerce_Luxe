@@ -15,6 +15,7 @@ import type * as categories from "../categories.js";
 import type * as files from "../files.js";
 import type * as http from "../http.js";
 import type * as lookbook from "../lookbook.js";
+import type * as messages from "../messages.js";
 import type * as mpesa from "../mpesa.js";
 import type * as mpesa_mutations from "../mpesa_mutations.js";
 import type * as orders from "../orders.js";
@@ -44,6 +45,7 @@ declare const fullApi: ApiFromModules<{
   files: typeof files;
   http: typeof http;
   lookbook: typeof lookbook;
+  messages: typeof messages;
   mpesa: typeof mpesa;
   mpesa_mutations: typeof mpesa_mutations;
   orders: typeof orders;

@@ -286,6 +286,17 @@ export default defineSchema({
     .index("by_order", ["orderId"])
     .index("by_workspace", ["workspaceId"]),
 
+  messages: defineTable({
+    workspaceId: v.optional(v.id("workspaces")),
+    userId: v.id("users"),
+    sender: v.union(v.literal("admin"), v.literal("client")),
+    text: v.string(),
+    readByAdminAt: v.optional(v.number()),
+    readByClientAt: v.optional(v.number()),
+  })
+    .index("by_workspace_and_user", ["workspaceId", "userId"])
+    .index("by_workspace_and_sender", ["workspaceId", "sender"]),
+
   cartItems: defineTable({
     workspaceId: v.optional(v.id("workspaces")),
     userId: v.id("users"),

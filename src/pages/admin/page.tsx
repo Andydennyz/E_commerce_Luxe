@@ -31,6 +31,9 @@ import {
   Globe,
   Copy,
   UserPlus,
+  MessageCircle,
+  Send,
+  CheckCheck,
 } from "lucide-react";
 import { cn } from "@/lib/utils.ts";
 import NeonButton from "@/components/neon-button.tsx";
@@ -49,7 +52,7 @@ import VideosTab from "./_components/videos-tab.tsx";
 import AboutSocialsTab from "./_components/about-socials-tab.tsx";
 import { useWorkspace, workspacePath } from "@/components/providers/workspace.tsx";
 
-type AdminTab = "dashboard" | "orders" | "products" | "users" | "categories" | "videos" | "referrals" | "about" | "team";
+type AdminTab = "dashboard" | "orders" | "messages" | "products" | "users" | "categories" | "videos" | "referrals" | "about" | "team";
 
 const ORDER_STATUSES = [
   "pending",
@@ -311,6 +314,177 @@ function OrdersTab() {
           </motion.div>
         ))
       )}
+    </div>
+  );
+}
+
+/* ─── MESSAGES TAB ───────────────────────────────────────────── */
+function MessagesTab() {
+  const { slug } = useWorkspace();
+  const workspaceArgs = slug ? { workspaceSlug: slug } : {};
+  const conversations = useQuery(
+    api.messages.listAdminConversations,
+    workspaceArgs,
+  );
+  const [selectedUserId, setSelectedUserId] = useState<Id<"users"> | null>(
+    null,
+  );
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const messages = useQuery(
+    api.messages.listConversationMessages,
+    selectedUserId
+      ? { userId: selectedUserId, ...workspaceArgs }
+      : "skip",
+  );
+  const sendMessage = useMutation(api.messages.sendAdminMessage);
+  const markRead = useMutation(api.messages.markConversationRead);
+
+  useEffect(() => {
+    if (!selectedUserId) return;
+    void markRead({ userId: selectedUserId, ...workspaceArgs });
+  }, [markRead, selectedUserId, slug]);
+
+  const selectedConversation = conversations?.find(
+    ({ user }) => user._id === selectedUserId,
+  );
+
+  const handleSend = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedUserId || !draft.trim()) return;
+    setSending(true);
+    try {
+      await sendMessage({
+        userId: selectedUserId,
+        text: draft,
+        ...workspaceArgs,
+      });
+      setDraft("");
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Unable to send message",
+      );
+    } finally {
+      setSending(false);
+    }
+  };
+
+  if (conversations === undefined) {
+    return <Skeleton className="h-96 w-full" />;
+  }
+
+  return (
+    <div className="grid md:grid-cols-3 gap-4 min-h-[560px]">
+      <GlassCard className="p-3 md:col-span-1">
+        <p className="text-xs uppercase tracking-widest text-muted-foreground px-2 py-2">
+          Customer conversations
+        </p>
+        <div className="space-y-2">
+          {conversations.map(({ user, latestMessage, unreadCount }) => (
+            <button
+              key={user._id}
+              type="button"
+              onClick={() => setSelectedUserId(user._id)}
+              className={cn(
+                "w-full text-left p-3 rounded-sm border transition-colors",
+                selectedUserId === user._id
+                  ? "border-primary/50 bg-primary/10"
+                  : "border-border hover:border-primary/30",
+              )}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-semibold text-sm truncate">
+                  {user.name || user.email || "Customer"}
+                </p>
+                {unreadCount > 0 && (
+                  <span className="min-w-5 h-5 px-1.5 rounded-full bg-primary text-primary-foreground text-[10px] font-bold flex items-center justify-center">
+                    {unreadCount}
+                  </span>
+                )}
+              </div>
+              <p className="mt-1 text-xs text-muted-foreground truncate">
+                {latestMessage?.text ?? "Start a conversation"}
+              </p>
+            </button>
+          ))}
+          {conversations.length === 0 && (
+            <p className="text-sm text-muted-foreground p-3">
+              No customers found.
+            </p>
+          )}
+        </div>
+      </GlassCard>
+
+      <GlassCard className="p-4 md:col-span-2 flex flex-col">
+        {!selectedConversation ? (
+          <div className="flex-1 flex items-center justify-center text-center text-muted-foreground">
+            <div>
+              <MessageCircle className="w-10 h-10 mx-auto mb-3 opacity-60" />
+              <p>Select a customer to view messages.</p>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="pb-3 border-b border-border/50">
+              <p className="font-bold">
+                {selectedConversation.user.name ||
+                  selectedConversation.user.email ||
+                  "Customer"}
+              </p>
+              {selectedConversation.user.email && (
+                <p className="text-xs text-muted-foreground">
+                  {selectedConversation.user.email}
+                </p>
+              )}
+            </div>
+            <div className="flex-1 overflow-y-auto py-4 space-y-3 max-h-[410px]">
+              {messages?.map((message) => (
+                <div
+                  key={message._id}
+                  className={cn(
+                    "max-w-[85%] rounded-sm px-3 py-2",
+                    message.sender === "admin"
+                      ? "ml-auto bg-primary/20 border border-primary/30"
+                      : "bg-secondary border border-border",
+                  )}
+                >
+                  <p className="text-sm whitespace-pre-wrap break-words">
+                    {message.text}
+                  </p>
+                  <p className="mt-1 text-[10px] text-muted-foreground flex items-center justify-end gap-1">
+                    {new Date(message._creationTime).toLocaleString()}
+                    {message.sender === "admin" && (
+                      <CheckCheck className="w-3 h-3" />
+                    )}
+                  </p>
+                </div>
+              ))}
+              {messages?.length === 0 && (
+                <p className="text-sm text-muted-foreground text-center py-10">
+                  No messages yet. Send the first one.
+                </p>
+              )}
+            </div>
+            <form onSubmit={handleSend} className="flex gap-2 pt-3 border-t border-border/50">
+              <input
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                maxLength={2000}
+                placeholder="Type a message..."
+                className="flex-1 bg-secondary border border-border rounded-sm px-3 py-2 text-sm outline-none focus:border-primary"
+              />
+              <button
+                type="submit"
+                disabled={sending || !draft.trim()}
+                className="px-4 py-2 bg-primary text-primary-foreground rounded-sm disabled:opacity-50"
+                aria-label="Send message"
+              >
+                <Send className="w-4 h-4" />
+              </button>
+            </form>
+          </>
+        )}
+      </GlassCard>
     </div>
   );
 }
@@ -1218,7 +1392,12 @@ function AdminContent() {
   const [activeTab, setActiveTab] = useState<AdminTab>("dashboard");
   const { signout } = useAuth();
   const { slug, workspace } = useWorkspace();
+  const workspaceArgs = slug ? { workspaceSlug: slug } : {};
   const user = useQuery(api.users.getCurrentUser);
+  const unreadMessages = useQuery(
+    api.messages.getAdminUnreadCount,
+    workspaceArgs,
+  );
   const workspaceRole = useQuery(
     api.workspaces.getMyRole,
     slug && workspace ? { workspaceId: workspace._id } : "skip",
@@ -1239,6 +1418,7 @@ function AdminContent() {
   const allWorkspaceTabs: { id: AdminTab; label: string; icon: typeof LayoutDashboard }[] = [
     { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
     { id: "orders", label: "Orders", icon: ShoppingBag },
+    { id: "messages", label: "Messages", icon: MessageCircle },
     { id: "products", label: "Products", icon: Package },
     { id: "categories", label: "Categories", icon: Tag },
     { id: "videos", label: "Videos", icon: Video },
@@ -1279,6 +1459,11 @@ function AdminContent() {
             >
               <Icon className="w-4 h-4 shrink-0" />
               <span className="hidden lg:block">{label}</span>
+              {id === "messages" && (unreadMessages ?? 0) > 0 && (
+                <span className="ml-auto min-w-5 h-5 px-1.5 rounded-full bg-primary text-primary-foreground text-[10px] font-bold flex items-center justify-center">
+                  {unreadMessages}
+                </span>
+              )}
             </button>
           ))}
           <button
@@ -1308,6 +1493,7 @@ function AdminContent() {
           >
             {activeTab === "dashboard" && !isWorkspaceStaff && <DashboardTab />}
             {activeTab === "orders" && !isWorkspaceStaff && <OrdersTab />}
+            {activeTab === "messages" && !isWorkspaceStaff && <MessagesTab />}
             {activeTab === "products" && <ProductsTab />}
             {activeTab === "categories" && <CategoriesTab />}
             {activeTab === "videos" && <VideosTab />}

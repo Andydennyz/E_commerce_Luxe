@@ -12,6 +12,7 @@ import {
   UserRound,
   Store,
   ShieldCheck,
+  MessageCircle,
 } from "lucide-react";
 import { Authenticated, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api.js";
@@ -38,6 +39,22 @@ export default function Navbar() {
   const navigate = useNavigate();
   const { slug, name } = useWorkspace();
   const isPlatformAdmin = useQuery(api.workspaces.isPlatformAdmin);
+  const currentUser = useQuery(api.users.getCurrentUser);
+  const workspaceArgs = slug ? { workspaceSlug: slug } : {};
+  const clientUnread = useQuery(
+    api.messages.getMyUnreadCount,
+    currentUser === undefined ||
+      currentUser === null ||
+      currentUser.role === "admin"
+      ? "skip"
+      : workspaceArgs,
+  );
+  const adminUnread = useQuery(
+    api.messages.getAdminUnreadCount,
+    currentUser?.role === "admin" ? workspaceArgs : "skip",
+  );
+  const messageUnread =
+    currentUser?.role === "admin" ? (adminUnread ?? 0) : (clientUnread ?? 0);
 
   const { items: cartItems } = useGuestCart();
   const cartCount =
@@ -138,6 +155,27 @@ export default function Navbar() {
               </Link>
 
               <Authenticated>
+                <Link
+                  to={
+                    currentUser?.role === "admin"
+                      ? workspacePath(slug, "/admin")
+                      : workspacePath(slug, "/dashboard")
+                  }
+                  className="relative p-2 text-muted-foreground hover:text-primary transition-colors"
+                  title="Messages"
+                  aria-label="Messages"
+                >
+                  <MessageCircle className="w-5 h-5" />
+                  {messageUnread > 0 && (
+                    <motion.span
+                      initial={{ scale: 0 }}
+                      animate={{ scale: 1 }}
+                      className="absolute -top-1 -right-1 min-w-5 h-5 px-1 bg-primary text-primary-foreground rounded-full text-[10px] flex items-center justify-center font-bold"
+                    >
+                      {messageUnread}
+                    </motion.span>
+                  )}
+                </Link>
                 <Link
                   to={workspacePath(slug, "/dashboard")}
                   className="p-2 text-muted-foreground hover:text-primary transition-colors"
