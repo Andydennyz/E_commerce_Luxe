@@ -32,8 +32,6 @@ import {
   Copy,
   UserPlus,
   MessageCircle,
-  Send,
-  CheckCheck,
 } from "lucide-react";
 import { cn } from "@/lib/utils.ts";
 import NeonButton from "@/components/neon-button.tsx";
@@ -51,6 +49,7 @@ import AdminImageUploader from "@/components/admin-image-uploader.tsx";
 import VideosTab from "./_components/videos-tab.tsx";
 import AboutSocialsTab from "./_components/about-socials-tab.tsx";
 import { useWorkspace, workspacePath } from "@/components/providers/workspace.tsx";
+import MessageThread from "@/components/message-thread.tsx";
 
 type AdminTab = "dashboard" | "orders" | "messages" | "products" | "users" | "categories" | "videos" | "referrals" | "about" | "team";
 
@@ -212,6 +211,71 @@ function DashboardTab() {
 }
 
 /* ─── ORDERS TAB ─────────────────────────────────────────────── */
+function DeliveryFeeEditor({
+  orderId,
+  deliveryFee,
+  workspaceSlug,
+}: {
+  orderId: Id<"orders">;
+  deliveryFee: number;
+  workspaceSlug?: string;
+}) {
+  const updateDeliveryFee = useMutation(api.orders.updateDeliveryFee);
+  const [value, setValue] = useState(deliveryFee.toFixed(2));
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setValue(deliveryFee.toFixed(2));
+  }, [deliveryFee]);
+
+  const handleSave = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      toast.error("Enter a valid delivery fee");
+      return;
+    }
+    setSaving(true);
+    try {
+      await updateDeliveryFee({
+        orderId,
+        deliveryFee: parsed,
+        ...(workspaceSlug ? { workspaceSlug } : {}),
+      });
+      toast.success("Delivery fee updated");
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Unable to update delivery fee",
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form onSubmit={handleSave} className="flex items-center gap-2">
+      <label className="text-xs text-muted-foreground whitespace-nowrap">
+        Delivery fee
+      </label>
+      <input
+        type="number"
+        min="0"
+        step="0.01"
+        value={value}
+        onChange={(event) => setValue(event.target.value)}
+        className="w-24 bg-secondary border border-border rounded-sm px-2 py-1.5 text-xs outline-none focus:border-primary"
+      />
+      <button
+        type="submit"
+        disabled={saving}
+        className="px-3 py-1.5 border border-primary/40 text-primary rounded-sm text-xs uppercase tracking-wider disabled:opacity-50"
+      >
+        {saving ? "Saving..." : "Save"}
+      </button>
+    </form>
+  );
+}
+
 function OrdersTab() {
   const { slug } = useWorkspace();
   const workspaceArgs = slug ? { workspaceSlug: slug } : {};
@@ -309,6 +373,13 @@ function OrdersTab() {
                     {ORDER_STATUSES.map((s) => <option key={s} value={s}>{s.charAt(0).toUpperCase() + s.slice(1)}</option>)}
                   </select>
                 </div>
+              </div>
+              <div className="mt-4 pt-3 border-t border-border/50">
+                <DeliveryFeeEditor
+                  orderId={order._id}
+                  deliveryFee={order.deliveryFee}
+                  workspaceSlug={slug}
+                />
               </div>
             </GlassCard>
           </motion.div>
@@ -425,63 +496,22 @@ function MessagesTab() {
           </div>
         ) : (
           <>
-            <div className="pb-3 border-b border-border/50">
-              <p className="font-bold">
-                {selectedConversation.user.name ||
-                  selectedConversation.user.email ||
-                  "Customer"}
-              </p>
-              {selectedConversation.user.email && (
-                <p className="text-xs text-muted-foreground">
-                  {selectedConversation.user.email}
-                </p>
-              )}
-            </div>
-            <div className="flex-1 overflow-y-auto py-4 space-y-3 max-h-[410px]">
-              {messages?.map((message) => (
-                <div
-                  key={message._id}
-                  className={cn(
-                    "max-w-[85%] rounded-sm px-3 py-2",
-                    message.sender === "admin"
-                      ? "ml-auto bg-primary/20 border border-primary/30"
-                      : "bg-secondary border border-border",
-                  )}
-                >
-                  <p className="text-sm whitespace-pre-wrap break-words">
-                    {message.text}
-                  </p>
-                  <p className="mt-1 text-[10px] text-muted-foreground flex items-center justify-end gap-1">
-                    {new Date(message._creationTime).toLocaleString()}
-                    {message.sender === "admin" && (
-                      <CheckCheck className="w-3 h-3" />
-                    )}
-                  </p>
-                </div>
-              ))}
-              {messages?.length === 0 && (
-                <p className="text-sm text-muted-foreground text-center py-10">
-                  No messages yet. Send the first one.
-                </p>
-              )}
-            </div>
-            <form onSubmit={handleSend} className="flex gap-2 pt-3 border-t border-border/50">
-              <input
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                maxLength={2000}
-                placeholder="Type a message..."
-                className="flex-1 bg-secondary border border-border rounded-sm px-3 py-2 text-sm outline-none focus:border-primary"
-              />
-              <button
-                type="submit"
-                disabled={sending || !draft.trim()}
-                className="px-4 py-2 bg-primary text-primary-foreground rounded-sm disabled:opacity-50"
-                aria-label="Send message"
-              >
-                <Send className="w-4 h-4" />
-              </button>
-            </form>
+            <MessageThread
+              messages={messages ?? []}
+              draft={draft}
+              onDraftChange={setDraft}
+              onSend={handleSend}
+              sending={sending}
+              selfSender="admin"
+              headerName={
+                selectedConversation.user.name ||
+                selectedConversation.user.email ||
+                "Customer"
+              }
+              headerSubtitle={selectedConversation.user.email}
+              placeholder="Type a message..."
+              emptyText="No messages yet. Send the first one."
+            />
           </>
         )}
       </GlassCard>

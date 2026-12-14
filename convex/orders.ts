@@ -108,7 +108,7 @@ export const createOrder = mutation({
       (sum, item) => sum + item.price * item.quantity,
       0,
     );
-    const deliveryFee = 9.99;
+    const deliveryFee = 0;
     const promoCode = args.promoCode?.trim().toUpperCase() || undefined;
     let discount = 0;
     let referralCode: Doc<"referralCodes"> | null = null;
@@ -513,6 +513,54 @@ export const updateOrderStatus = mutation({
       }
     }
     await ctx.db.patch(args.orderId, { status: args.status });
+  },
+});
+
+export const updateDeliveryFee = mutation({
+  args: {
+    orderId: v.id("orders"),
+    deliveryFee: v.number(),
+    workspaceSlug: v.optional(v.string()),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    if (!Number.isFinite(args.deliveryFee) || args.deliveryFee < 0) {
+      throw new Error("Delivery fee must be zero or a positive amount");
+    }
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) throw new Error("Unauthorized");
+
+    if (args.workspaceSlug) {
+      const { workspace } = await requireWorkspaceAdmin(ctx, args.workspaceSlug);
+      const order = await ctx.db.get(args.orderId);
+      if (order?.workspaceId !== workspace._id) {
+        throw new Error("Order does not belong to this workspace");
+      }
+      await ctx.db.patch(order._id, {
+        deliveryFee: args.deliveryFee,
+        total: order.subtotal - order.discount + args.deliveryFee,
+      });
+      return null;
+    }
+
+    const user = await ctx.db
+      .query("users")
+      .withIndex("by_token", (q) =>
+        q.eq("tokenIdentifier", identity.tokenIdentifier),
+      )
+      .unique();
+    if (!isAuthorizedAdminUser(user, identity.email)) {
+      throw new Error("Forbidden");
+    }
+    const order = await ctx.db.get(args.orderId);
+    if (!order || order.workspaceId !== undefined) {
+      throw new Error("Order does not belong to PD STORES");
+    }
+    await ctx.db.patch(order._id, {
+      deliveryFee: args.deliveryFee,
+      total: order.subtotal - order.discount + args.deliveryFee,
+    });
+    return null;
   },
 });
 

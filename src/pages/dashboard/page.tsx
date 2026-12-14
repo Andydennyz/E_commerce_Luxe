@@ -17,7 +17,6 @@ import {
   MessageCircle,
   PackageCheck,
   ReceiptText,
-  Send,
   Share2,
   ShoppingBag,
   Truck,
@@ -28,6 +27,7 @@ import { SignInButton } from "@/components/ui/signin.tsx";
 import GlassCard from "@/components/glass-card.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { useWorkspace, workspacePath } from "@/components/providers/workspace.tsx";
+import MessageThread from "@/components/message-thread.tsx";
 
 function getFirstName(name?: string, email?: string) {
   const displayName = name?.trim().split(/\s+/)[0];
@@ -424,50 +424,18 @@ function UserDashboard() {
             Messages
           </h2>
         </div>
-        <GlassCard className="p-4 md:p-5">
-          <div className="max-h-80 overflow-y-auto space-y-3 mb-4">
-            {messages.map((message) => (
-              <div
-                key={message._id}
-                className={`max-w-[85%] rounded-sm px-3 py-2 ${
-                  message.sender === "client"
-                    ? "ml-auto bg-primary/20 border border-primary/30"
-                    : "bg-secondary border border-border"
-                }`}
-              >
-                <p className="text-sm whitespace-pre-wrap break-words">
-                  {message.text}
-                </p>
-                <p className="mt-1 text-[10px] text-muted-foreground text-right">
-                  {message.sender === "admin" ? "Store" : "You"} ·{" "}
-                  {formatDate(message._creationTime)}
-                </p>
-              </div>
-            ))}
-            {messages.length === 0 && (
-              <p className="text-sm text-muted-foreground text-center py-8">
-                No messages yet. Ask the store a question below.
-              </p>
-            )}
-          </div>
-          <form onSubmit={handleSendMessage} className="flex gap-2">
-            <input
-              value={messageDraft}
-              onChange={(e) => setMessageDraft(e.target.value)}
-              maxLength={2000}
-              placeholder="Type a message to the store..."
-              className="flex-1 bg-secondary border border-border rounded-sm px-3 py-2 text-sm outline-none focus:border-primary"
-            />
-            <button
-              type="submit"
-              disabled={sendingMessage || !messageDraft.trim()}
-              className="px-4 py-2 bg-primary text-primary-foreground rounded-sm disabled:opacity-50"
-              aria-label="Send message"
-            >
-              <Send className="w-4 h-4" />
-            </button>
-          </form>
-        </GlassCard>
+        <MessageThread
+          messages={messages}
+          draft={messageDraft}
+          onDraftChange={setMessageDraft}
+          onSend={handleSendMessage}
+          sending={sendingMessage}
+          selfSender="client"
+          headerName={name}
+          headerSubtitle="Store support"
+          placeholder="Type a message to the store..."
+          emptyText="No messages yet. Ask the store a question below."
+        />
       </section>
 
       <section>

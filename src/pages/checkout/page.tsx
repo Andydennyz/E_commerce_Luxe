@@ -15,7 +15,6 @@ import { SignInButton } from "@/components/ui/signin.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { useWorkspace, workspacePath } from "@/components/providers/workspace.tsx";
 
-const DELIVERY_FEE = 9.99;
 const POLL_INTERVAL_MS = 4000;
 const POLL_MAX_ATTEMPTS = 20; // ~80 seconds
 
@@ -228,7 +227,7 @@ function CheckoutContent() {
           ? referralCheck.discountPercent / 100
           : 0;
   const promoDiscount = Math.round(subtotal * promoPercent * 100) / 100;
-  const total = subtotal - promoDiscount + DELIVERY_FEE;
+  const total = subtotal - promoDiscount;
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) =>
     setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }));
@@ -526,7 +525,7 @@ function CheckoutContent() {
                 )}
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Delivery</span>
-                  <span>Ksh {DELIVERY_FEE.toFixed(2)}</span>
+                  <span className="text-xs">Set by store</span>
                 </div>
                 <div className="flex justify-between font-black text-base pt-2 border-t border-border/50">
                   <span>Total</span>
