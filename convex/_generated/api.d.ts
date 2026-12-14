@@ -12,6 +12,7 @@ import type * as about from "../about.js";
 import type * as adminAccess from "../adminAccess.js";
 import type * as cart from "../cart.js";
 import type * as categories from "../categories.js";
+import type * as crons from "../crons.js";
 import type * as files from "../files.js";
 import type * as http from "../http.js";
 import type * as lookbook from "../lookbook.js";
@@ -42,6 +43,7 @@ declare const fullApi: ApiFromModules<{
   adminAccess: typeof adminAccess;
   cart: typeof cart;
   categories: typeof categories;
+  crons: typeof crons;
   files: typeof files;
   http: typeof http;
   lookbook: typeof lookbook;

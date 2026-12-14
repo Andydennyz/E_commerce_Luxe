@@ -25,8 +25,23 @@ export default defineSchema({
       v.literal("archived"),
     ),
     createdBy: v.optional(v.id("users")),
+    ownerEmail: v.optional(v.string()),
     isDefault: v.optional(v.boolean()),
     reviewedAt: v.optional(v.number()),
+    trialStartsAt: v.optional(v.number()),
+    trialEndsAt: v.optional(v.number()),
+    trialExpiredAt: v.optional(v.number()),
+    billingMode: v.optional(
+      v.union(
+        v.literal("trial"),
+        v.literal("manual"),
+        v.literal("paid"),
+      ),
+    ),
+    suspensionReason: v.optional(
+      v.union(v.literal("trial_expired"), v.literal("manual")),
+    ),
+    reactivatedAt: v.optional(v.number()),
     archivedFromStatus: v.optional(
       v.union(
         v.literal("pending"),
@@ -38,7 +53,8 @@ export default defineSchema({
   })
     .index("by_slug", ["slug"])
     .index("by_status", ["status"])
-    .index("by_creator", ["createdBy"]),
+    .index("by_creator", ["createdBy"])
+    .index("by_owner_email", ["ownerEmail"]),
 
   workspaceMemberships: defineTable({
     workspaceId: v.id("workspaces"),
@@ -401,4 +417,22 @@ export default defineSchema({
     .index("by_order", ["order"])
     .index("by_workspace_and_platform", ["workspaceId", "platform"])
     .index("by_workspace_and_order", ["workspaceId", "order"]),
+
+  workspaceBackups: defineTable({
+    originalWorkspaceId: v.string(),
+    originalName: v.string(),
+    originalSlug: v.string(),
+    ownerEmail: v.union(v.string(), v.null()),
+    deletedAt: v.number(),
+    restoredAt: v.optional(v.number()),
+    restoredWorkspaceId: v.optional(v.id("workspaces")),
+  }).index("by_deleted_at", ["deletedAt"]),
+
+  workspaceBackupItems: defineTable({
+    backupId: v.id("workspaceBackups"),
+    sequence: v.number(),
+    tableName: v.string(),
+    originalId: v.string(),
+    document: v.string(),
+  }).index("by_backup_and_sequence", ["backupId", "sequence"]),
 });

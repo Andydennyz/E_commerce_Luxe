@@ -1,7 +1,7 @@
 import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { internalMutation, mutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import type { Doc } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { isPlatformAdminUser } from "./adminAccess";
 import {
   requireWorkspaceAdmin,
@@ -15,6 +15,58 @@ const workspaceStatus = v.union(
   v.literal("suspended"),
   v.literal("archived"),
 );
+
+const WORKSPACE_TABLES = [
+  "workspaceMemberships",
+  "workspaceInvitations",
+  "workspaceAuditLog",
+  "categories",
+  "products",
+  "reviews",
+  "wishlist",
+  "userActivity",
+  "coupons",
+  "referralCodes",
+  "orders",
+  "referralRedemptions",
+  "orderItems",
+  "cartItems",
+  "lookbookVideos",
+  "aboutContent",
+  "aboutTeamMembers",
+  "aboutTeamState",
+  "aboutSocialLinks",
+  "messages",
+] as const;
+
+type WorkspaceTable = (typeof WORKSPACE_TABLES)[number];
+
+function isWorkspaceTable(value: string): value is WorkspaceTable {
+  return (WORKSPACE_TABLES as readonly string[]).includes(value);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function remapIds(
+  value: unknown,
+  idMap: Map<string, string>,
+): unknown {
+  if (typeof value === "string") return idMap.get(value) ?? value;
+  if (Array.isArray(value)) {
+    return value.map((item) => remapIds(item, idMap));
+  }
+  if (isRecord(value)) {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [
+        key,
+        remapIds(item, idMap),
+      ]),
+    );
+  }
+  return value;
+}
 
 type WorkspaceAuditAction =
   | "requested"
@@ -32,6 +84,20 @@ const workspaceSummary = v.object({
   slug: v.string(),
   status: workspaceStatus,
   isDefault: v.boolean(),
+  ownerEmail: v.union(v.string(), v.null()),
+  trialEndsAt: v.union(v.number(), v.null()),
+  trialExpiredAt: v.union(v.number(), v.null()),
+  billingMode: v.union(
+    v.literal("trial"),
+    v.literal("manual"),
+    v.literal("paid"),
+    v.null(),
+  ),
+  suspensionReason: v.union(
+    v.literal("trial_expired"),
+    v.literal("manual"),
+    v.null(),
+  ),
 });
 
 function makeSlug(name: string) {
@@ -109,6 +175,11 @@ export const getBySlug = query({
       slug: workspace.slug,
       status: workspace.status,
       isDefault: workspace.isDefault ?? false,
+      ownerEmail: workspace.ownerEmail ?? null,
+      trialEndsAt: workspace.trialEndsAt ?? null,
+      trialExpiredAt: workspace.trialExpiredAt ?? null,
+      billingMode: workspace.billingMode ?? null,
+      suspensionReason: workspace.suspensionReason ?? null,
     };
   },
 });
@@ -177,6 +248,9 @@ export const requestWorkspace = mutation({
       slug,
       status: "pending",
       createdBy: user._id,
+      ...(identity.email
+        ? { ownerEmail: identity.email.trim().toLowerCase() }
+        : {}),
     });
     await recordWorkspaceEvent(
       ctx,
@@ -184,6 +258,79 @@ export const requestWorkspace = mutation({
       user,
       "requested",
       `Workspace request submitted as "${name}".`,
+    );
+    return { workspaceId, slug };
+  },
+});
+
+export const createWorkspaceForEmail = mutation({
+  args: {
+    name: v.string(),
+    email: v.string(),
+  },
+  returns: v.object({ workspaceId: v.id("workspaces"), slug: v.string() }),
+  handler: async (ctx, args) => {
+    const actor = await getPlatformAdmin(ctx);
+    if (!actor) {
+      throw new Error("Only platform owners can create workspaces");
+    }
+    const email = args.email.trim().toLowerCase();
+    if (
+      email.length > 254 ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+    ) {
+      throw new Error("Enter a valid email address");
+    }
+    const name = args.name.trim();
+    const slug = makeSlug(name);
+    if (name.length < 2 || name.length > 60 || slug.length < 2) {
+      throw new Error("Workspace name must be 2–60 characters");
+    }
+    if (slug === "pd-stores") {
+      throw new Error("That workspace name is reserved");
+    }
+    const existingSlug = await ctx.db
+      .query("workspaces")
+      .withIndex("by_slug", (q) => q.eq("slug", slug))
+      .unique();
+    if (existingSlug) {
+      throw new Error("That workspace URL is already taken");
+    }
+    const existingOwnerEmail = await ctx.db
+      .query("workspaces")
+      .withIndex("by_owner_email", (q) => q.eq("ownerEmail", email))
+      .first();
+    if (existingOwnerEmail) {
+      throw new Error("This email already owns a workspace");
+    }
+
+    const existingUser = await ctx.db
+      .query("users")
+      .withIndex("by_email", (q) => q.eq("email", email))
+      .first();
+    const now = Date.now();
+    const workspaceId = await ctx.db.insert("workspaces", {
+      name,
+      slug,
+      status: "active",
+      ownerEmail: email,
+      ...(existingUser ? { createdBy: existingUser._id } : {}),
+      reviewedAt: now,
+      trialStartsAt: now,
+      trialEndsAt: now + 14 * 24 * 60 * 60 * 1000,
+      billingMode: "trial",
+    });
+    const workspace = await ctx.db.get(workspaceId);
+    if (!workspace) throw new Error("Workspace creation failed");
+    if (existingUser) {
+      await ensureWorkspaceOwnerMembership(ctx, workspace);
+    }
+    await recordWorkspaceEvent(
+      ctx,
+      workspaceId,
+      actor,
+      "approved",
+      `Workspace created by platform owner for ${email}.`,
     );
     return { workspaceId, slug };
   },
@@ -224,6 +371,11 @@ export const getMyWorkspaces = query({
         slug: workspace.slug,
         status: workspace.status,
         isDefault: workspace.isDefault ?? false,
+        ownerEmail: workspace.ownerEmail ?? null,
+        trialEndsAt: workspace.trialEndsAt ?? null,
+        trialExpiredAt: workspace.trialExpiredAt ?? null,
+        billingMode: workspace.billingMode ?? null,
+        suspensionReason: workspace.suspensionReason ?? null,
       }));
   },
 });
@@ -253,6 +405,11 @@ export const listForPlatformAdmin = query({
           slug: workspace.slug,
           status: workspace.status,
           isDefault: workspace.isDefault ?? false,
+          ownerEmail: workspace.ownerEmail ?? null,
+          trialEndsAt: workspace.trialEndsAt ?? null,
+          trialExpiredAt: workspace.trialExpiredAt ?? null,
+          billingMode: workspace.billingMode ?? null,
+          suspensionReason: workspace.suspensionReason ?? null,
           createdBy: workspace.createdBy ?? null,
           requesterName: requester?.name ?? null,
           requesterEmail: requester?.email ?? null,
@@ -282,9 +439,19 @@ export const reviewRequest = mutation({
       throw new Error("This workspace request has already been reviewed");
     }
 
+    const now = Date.now();
     await ctx.db.patch(workspace._id, {
       status: args.decision === "approve" ? "active" : "rejected",
-      reviewedAt: Date.now(),
+      reviewedAt: now,
+      ...(args.decision === "approve"
+        ? {
+            trialStartsAt: now,
+            trialEndsAt: now + 14 * 24 * 60 * 60 * 1000,
+            billingMode: "trial" as const,
+            trialExpiredAt: undefined,
+            suspensionReason: undefined,
+          }
+        : {}),
     });
 
     if (args.decision === "approve") {
@@ -381,6 +548,18 @@ export const setWorkspaceStatus = mutation({
     await ctx.db.patch(workspace._id, {
       status: args.status,
       reviewedAt: Date.now(),
+      ...(args.status === "active"
+        ? {
+            billingMode: "manual" as const,
+            trialEndsAt: undefined,
+            trialExpiredAt: undefined,
+            suspensionReason: undefined,
+            archivedFromStatus: undefined,
+            reactivatedAt: Date.now(),
+          }
+        : {
+            suspensionReason: "manual" as const,
+          }),
     });
     if (args.status === "active") {
       await ensureWorkspaceOwnerMembership(ctx, workspace);
@@ -391,6 +570,114 @@ export const setWorkspaceStatus = mutation({
       actor,
       "status_changed",
       `Workspace status changed from ${workspace.status} to ${args.status}.`,
+    );
+    return null;
+  },
+});
+
+export const extendTrial = mutation({
+  args: {
+    workspaceId: v.id("workspaces"),
+    days: v.number(),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const actor = await getPlatformAdmin(ctx);
+    if (!actor) throw new Error("Only platform owners can extend trials");
+    if (!Number.isInteger(args.days) || args.days < 1 || args.days > 365) {
+      throw new Error("Trial extension must be between 1 and 365 days");
+    }
+    const workspace = await ctx.db.get(args.workspaceId);
+    if (!workspace || workspace.isDefault) {
+      throw new Error("Client workspace not found");
+    }
+    const now = Date.now();
+    const base =
+      workspace.trialEndsAt && workspace.trialEndsAt > now
+        ? workspace.trialEndsAt
+        : now;
+    await ctx.db.patch(workspace._id, {
+      status: "active",
+      billingMode: "trial",
+      trialStartsAt: workspace.trialStartsAt ?? now,
+      trialEndsAt: base + args.days * 24 * 60 * 60 * 1000,
+      trialExpiredAt: undefined,
+      suspensionReason: undefined,
+      archivedFromStatus: undefined,
+      reviewedAt: now,
+    });
+    await ensureWorkspaceOwnerMembership(ctx, workspace);
+    await recordWorkspaceEvent(
+      ctx,
+      workspace._id,
+      actor,
+      "status_changed",
+      `Trial extended by ${args.days} day${args.days === 1 ? "" : "s"}.`,
+    );
+    return null;
+  },
+});
+
+export const reactivateWorkspace = mutation({
+  args: { workspaceId: v.id("workspaces") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const actor = await getPlatformAdmin(ctx);
+    if (!actor) throw new Error("Only platform owners can reactivate workspaces");
+    const workspace = await ctx.db.get(args.workspaceId);
+    if (!workspace || workspace.isDefault) {
+      throw new Error("Client workspace not found");
+    }
+    const now = Date.now();
+    await ctx.db.patch(workspace._id, {
+      status: "active",
+      billingMode: "manual",
+      trialEndsAt: undefined,
+      trialExpiredAt: undefined,
+      suspensionReason: undefined,
+      archivedFromStatus: undefined,
+      reactivatedAt: now,
+      reviewedAt: now,
+    });
+    await ensureWorkspaceOwnerMembership(ctx, workspace);
+    await recordWorkspaceEvent(
+      ctx,
+      workspace._id,
+      actor,
+      "status_changed",
+      "Workspace manually reactivated.",
+    );
+    return null;
+  },
+});
+
+export const expireTrials = internalMutation({
+  args: {},
+  returns: v.null(),
+  handler: async (ctx) => {
+    const now = Date.now();
+    const activeWorkspaces = await ctx.db
+      .query("workspaces")
+      .withIndex("by_status", (q) => q.eq("status", "active"))
+      .take(500);
+    await Promise.all(
+      activeWorkspaces
+        .filter(
+          (workspace) =>
+            workspace.billingMode === "trial" &&
+            workspace.trialEndsAt !== undefined &&
+            workspace.trialEndsAt <= now &&
+            workspace.trialExpiredAt === undefined,
+        )
+        .map((workspace) =>
+          ctx.db.patch(workspace._id, {
+            status: "archived",
+            archivedFromStatus: "active",
+            trialExpiredAt: now,
+            suspensionReason: "trial_expired",
+            reviewedAt: now,
+          }),
+        ),
     );
     return null;
   },
@@ -435,7 +722,9 @@ export const restoreWorkspace = mutation({
     if (!workspace || workspace.isDefault || workspace.status !== "archived") {
       throw new Error("Archived client workspace not found");
     }
-    const status = workspace.archivedFromStatus ?? "active";
+    const status = workspace.trialExpiredAt
+      ? "suspended"
+      : (workspace.archivedFromStatus ?? "active");
     await ctx.db.patch(workspace._id, {
       status,
       archivedFromStatus: undefined,
@@ -449,6 +738,230 @@ export const restoreWorkspace = mutation({
       "restored",
       `Workspace restored to ${status}; its data was retained.`,
     );
+    return null;
+  },
+});
+
+export const deleteWorkspaceAndBackup = mutation({
+  args: { workspaceId: v.id("workspaces") },
+  returns: v.id("workspaceBackups"),
+  handler: async (ctx, args) => {
+    const actor = await getPlatformAdmin(ctx);
+    if (!actor) {
+      throw new Error("Only platform owners can delete workspaces");
+    }
+    const workspace = await ctx.db.get(args.workspaceId);
+    if (!workspace || workspace.isDefault) {
+      throw new Error("Client workspace not found");
+    }
+
+    const backupId = await ctx.db.insert("workspaceBackups", {
+      originalWorkspaceId: workspace._id,
+      originalName: workspace.name,
+      originalSlug: workspace.slug,
+      ownerEmail: workspace.ownerEmail ?? null,
+      deletedAt: Date.now(),
+    });
+    let sequence = 0;
+    await ctx.db.insert("workspaceBackupItems", {
+      backupId,
+      sequence,
+      tableName: "workspaces",
+      originalId: workspace._id,
+      document: JSON.stringify(workspace),
+    });
+    sequence += 1;
+
+    for (const tableName of WORKSPACE_TABLES) {
+      const documents = ctx.db
+        .query(tableName as "categories")
+        .withIndex("by_workspace", (q) =>
+          q.eq("workspaceId", workspace._id),
+        );
+      for await (const document of documents) {
+        await ctx.db.insert("workspaceBackupItems", {
+          backupId,
+          sequence,
+          tableName,
+          originalId: document._id,
+          document: JSON.stringify(document),
+        });
+        sequence += 1;
+        await ctx.db.delete(document._id);
+      }
+    }
+
+    await ctx.db.delete(workspace._id);
+    return backupId;
+  },
+});
+
+export const listWorkspaceBackups = query({
+  args: {},
+  returns: v.array(
+    v.object({
+      _id: v.id("workspaceBackups"),
+      originalName: v.string(),
+      originalSlug: v.string(),
+      ownerEmail: v.union(v.string(), v.null()),
+      deletedAt: v.number(),
+      restoredAt: v.union(v.number(), v.null()),
+      restoredWorkspaceId: v.union(v.id("workspaces"), v.null()),
+    }),
+  ),
+  handler: async (ctx) => {
+    if (!(await getPlatformAdmin(ctx))) return [];
+    const backups = await ctx.db
+      .query("workspaceBackups")
+      .withIndex("by_deleted_at")
+      .order("desc")
+      .take(100);
+    return backups.map((backup) => ({
+      _id: backup._id,
+      originalName: backup.originalName,
+      originalSlug: backup.originalSlug,
+      ownerEmail: backup.ownerEmail,
+      deletedAt: backup.deletedAt,
+      restoredAt: backup.restoredAt ?? null,
+      restoredWorkspaceId: backup.restoredWorkspaceId ?? null,
+    }));
+  },
+});
+
+export const restoreWorkspaceFromBackup = mutation({
+  args: {
+    backupId: v.id("workspaceBackups"),
+    name: v.string(),
+    slug: v.string(),
+  },
+  returns: v.object({ workspaceId: v.id("workspaces"), slug: v.string() }),
+  handler: async (ctx, args) => {
+    const actor = await getPlatformAdmin(ctx);
+    if (!actor) {
+      throw new Error("Only platform owners can restore workspaces");
+    }
+    const backup = await ctx.db.get(args.backupId);
+    if (!backup) throw new Error("Workspace backup not found");
+    if (backup.restoredAt) {
+      throw new Error("This backup has already been restored");
+    }
+
+    const name = args.name.trim();
+    const slug = makeSlug(args.slug);
+    if (name.length < 2 || name.length > 60 || slug.length < 2) {
+      throw new Error("Enter a valid workspace name and URL");
+    }
+    if (slug === "pd-stores") {
+      throw new Error("That workspace URL is reserved");
+    }
+    const existingSlug = await ctx.db
+      .query("workspaces")
+      .withIndex("by_slug", (q) => q.eq("slug", slug))
+      .unique();
+    if (existingSlug) {
+      throw new Error("That workspace URL is already taken");
+    }
+
+    const ownerEmail = backup.ownerEmail;
+    const existingOwner = ownerEmail !== null
+      ? await ctx.db
+          .query("users")
+          .withIndex("by_email", (q) => q.eq("email", ownerEmail))
+          .first()
+      : null;
+    const now = Date.now();
+    const workspaceId = await ctx.db.insert("workspaces", {
+      name,
+      slug,
+      status: "active",
+      ...(backup.ownerEmail ? { ownerEmail: backup.ownerEmail } : {}),
+      ...(existingOwner ? { createdBy: existingOwner._id } : {}),
+      reviewedAt: now,
+      billingMode: "manual",
+    });
+    const workspace = await ctx.db.get(workspaceId);
+    if (!workspace) throw new Error("Workspace restore failed");
+
+    const idMap = new Map<string, string>();
+    idMap.set(backup.originalWorkspaceId, workspaceId);
+    const items = await ctx.db
+      .query("workspaceBackupItems")
+      .withIndex("by_backup_and_sequence", (q) =>
+        q.eq("backupId", backup._id),
+      )
+      .order("asc")
+      .take(5000);
+    if (items.length === 5000) {
+      throw new Error("This backup is too large to restore in one operation");
+    }
+
+    for (const item of items) {
+      if (item.tableName === "workspaces") continue;
+      if (!isWorkspaceTable(item.tableName)) {
+        throw new Error(`Unknown workspace backup table: ${item.tableName}`);
+      }
+      const parsed = JSON.parse(item.document) as unknown;
+      if (!isRecord(parsed)) {
+        throw new Error("Invalid workspace backup record");
+      }
+      const remapped = remapIds(parsed, idMap);
+      if (!isRecord(remapped)) {
+        throw new Error("Invalid remapped workspace backup record");
+      }
+      const document = { ...remapped };
+      delete document._id;
+      delete document._creationTime;
+      const newId = await ctx.db.insert(
+        item.tableName as "categories",
+        document as never,
+      );
+      idMap.set(item.originalId, newId);
+    }
+
+    if (existingOwner) {
+      await ensureWorkspaceOwnerMembership(ctx, workspace);
+    }
+    await ctx.db.patch(backup._id, {
+      restoredAt: now,
+      restoredWorkspaceId: workspaceId,
+    });
+    await recordWorkspaceEvent(
+      ctx,
+      workspaceId,
+      actor,
+      "restored",
+      `Workspace restored from backup as "${name}".`,
+    );
+    return { workspaceId, slug };
+  },
+});
+
+export const permanentlyDeleteWorkspaceBackup = mutation({
+  args: {
+    backupId: v.id("workspaceBackups"),
+    confirmation: v.literal("DELETE"),
+    expectedName: v.string(),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const actor = await getPlatformAdmin(ctx);
+    if (!actor) {
+      throw new Error("Only platform owners can permanently delete backups");
+    }
+    const backup = await ctx.db.get(args.backupId);
+    if (!backup) throw new Error("Workspace backup not found");
+    if (args.expectedName.trim() !== backup.originalName) {
+      throw new Error("Workspace name confirmation did not match");
+    }
+    const items = ctx.db
+      .query("workspaceBackupItems")
+      .withIndex("by_backup_and_sequence", (q) =>
+        q.eq("backupId", backup._id),
+      );
+    for await (const item of items) {
+      await ctx.db.delete(item._id);
+    }
+    await ctx.db.delete(backup._id);
     return null;
   },
 });
@@ -542,6 +1055,19 @@ export const getWorkspaceManagementDetails = query({
   returns: v.union(
     v.null(),
     v.object({
+      trialEndsAt: v.union(v.number(), v.null()),
+      trialExpiredAt: v.union(v.number(), v.null()),
+      billingMode: v.union(
+        v.literal("trial"),
+        v.literal("manual"),
+        v.literal("paid"),
+        v.null(),
+      ),
+      suspensionReason: v.union(
+        v.literal("trial_expired"),
+        v.literal("manual"),
+        v.null(),
+      ),
       members: v.array(
         v.object({
           userId: v.id("users"),
@@ -601,6 +1127,10 @@ export const getWorkspaceManagementDetails = query({
       }),
     );
     return {
+      trialEndsAt: workspace.trialEndsAt ?? null,
+      trialExpiredAt: workspace.trialExpiredAt ?? null,
+      billingMode: workspace.billingMode ?? null,
+      suspensionReason: workspace.suspensionReason ?? null,
       members,
       history: history.map(({ actorName, actorEmail, action, summary, createdAt }) => ({
         actorName,

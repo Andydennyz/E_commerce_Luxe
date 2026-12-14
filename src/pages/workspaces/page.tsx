@@ -79,9 +79,18 @@ function WorkspaceList() {
                     {workspace.isDefault ? "Your original PD STORES profile" : `/store/${workspace.slug}`}
                   </p>
                 </div>
-                <span className="px-2.5 py-1 text-xs uppercase tracking-widest border border-border rounded-sm text-muted-foreground">
-                  {workspace.isDefault ? "Default store" : workspace.status}
-                </span>
+                {workspace.status === "pending" && !workspace.isDefault ? (
+                  <Link
+                    to={`/store/${workspace.slug}/status`}
+                    className="px-3 py-2 border border-primary/30 text-primary rounded-sm text-xs uppercase tracking-wider hover:bg-primary/10"
+                  >
+                    View waiting page
+                  </Link>
+                ) : (
+                  <span className="px-2.5 py-1 text-xs uppercase tracking-widest border border-border rounded-sm text-muted-foreground">
+                    {workspace.isDefault ? "Default store" : workspace.status}
+                  </span>
+                )}
                 {workspace.status === "active" && !workspace.isDefault && (
                   <div className="flex gap-2">
                     <Link

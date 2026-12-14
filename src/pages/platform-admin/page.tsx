@@ -14,12 +14,277 @@ import {
   Store,
   UserRoundCog,
   X,
+  CalendarClock,
+  Zap,
+  Plus,
+  Trash2,
+  DatabaseBackup,
+  Copy,
 } from "lucide-react";
 import { api } from "@/convex/_generated/api.js";
 import type { Id } from "@/convex/_generated/dataModel.d.ts";
 import GlassCard from "@/components/glass-card.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { SignInButton } from "@/components/ui/signin.tsx";
+
+function CreateWorkspacePanel({
+  onCreate,
+}: {
+  onCreate: (
+    name: string,
+    email: string,
+  ) => Promise<{ workspaceId: Id<"workspaces">; slug: string }>;
+}) {
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [createdLink, setCreatedLink] = useState("");
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setCreating(true);
+    try {
+      const created = await onCreate(name, email);
+      const link = `${window.location.origin}/store/${created.slug}`;
+      setCreatedLink(link);
+      setName("");
+      setEmail("");
+      toast.success("Workspace created and assigned to the email");
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Unable to create workspace",
+      );
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(createdLink);
+      toast.success("Workspace link copied");
+    } catch {
+      toast.error("Unable to copy the workspace link");
+    }
+  };
+
+  return (
+    <GlassCard className="p-6">
+      <div className="flex items-center gap-3 mb-4">
+        <Plus className="w-5 h-5 text-primary" />
+        <h2 className="text-lg font-black uppercase tracking-widest">
+          Create workspace for client
+        </h2>
+      </div>
+      <form
+        onSubmit={submit}
+        className="grid gap-3 md:grid-cols-[1fr_1fr_auto]"
+      >
+        <input
+          required
+          minLength={2}
+          maxLength={60}
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          placeholder="Workspace name"
+          className="bg-secondary border border-border rounded-sm px-3 py-2.5 text-sm outline-none focus:border-primary"
+        />
+        <input
+          required
+          type="email"
+          value={email}
+          onChange={(event) => setEmail(event.target.value)}
+          placeholder="Client email"
+          className="bg-secondary border border-border rounded-sm px-3 py-2.5 text-sm outline-none focus:border-primary"
+        />
+        <button
+          type="submit"
+          disabled={creating}
+          className="px-4 py-2.5 bg-primary text-primary-foreground rounded-sm text-xs uppercase tracking-wider disabled:opacity-50"
+        >
+          {creating ? "Creating..." : "Create workspace"}
+        </button>
+      </form>
+      {createdLink && (
+        <div className="mt-4 flex flex-col sm:flex-row gap-2 items-start sm:items-center">
+          <a
+            href={createdLink}
+            target="_blank"
+            rel="noreferrer"
+            className="text-sm text-primary break-all"
+          >
+            {createdLink}
+          </a>
+          <button
+            type="button"
+            onClick={() => void copyLink()}
+            className="inline-flex items-center gap-1 px-3 py-2 border border-primary/30 text-primary rounded-sm text-xs uppercase"
+          >
+            <Copy className="w-3.5 h-3.5" /> Copy link
+          </button>
+        </div>
+      )}
+    </GlassCard>
+  );
+}
+
+function WorkspaceBackupsPanel({
+  onRestore,
+  onPermanentDelete,
+}: {
+  onRestore: (
+    backupId: Id<"workspaceBackups">,
+    name: string,
+    slug: string,
+  ) => Promise<{ workspaceId: Id<"workspaces">; slug: string }>;
+  onPermanentDelete: (
+    backupId: Id<"workspaceBackups">,
+    expectedName: string,
+  ) => Promise<null>;
+}) {
+  const backups = useQuery(api.workspaces.listWorkspaceBackups);
+  const [workingId, setWorkingId] = useState<Id<"workspaceBackups"> | null>(
+    null,
+  );
+
+  const restore = async (
+    backupId: Id<"workspaceBackups">,
+    originalName: string,
+    originalSlug: string,
+  ) => {
+    const name =
+      window.prompt(
+        `Restore "${originalName}" with a new name.`,
+        `${originalName} Restored`,
+      ) ?? "";
+    if (!name.trim()) return;
+    const slug =
+      window.prompt(
+        "Enter a new workspace URL slug.",
+        `${originalSlug}-restored`,
+      ) ?? "";
+    if (!slug.trim()) return;
+    setWorkingId(backupId);
+    try {
+      await onRestore(backupId, name, slug);
+      toast.success("Workspace restored from backup");
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Unable to restore workspace",
+      );
+    } finally {
+      setWorkingId(null);
+    }
+  };
+
+  const permanentlyDelete = async (
+    backupId: Id<"workspaceBackups">,
+    originalName: string,
+  ) => {
+    if (
+      !window.confirm(
+        `Permanently delete the backup for "${originalName}"? This cannot be undone.`,
+      )
+    ) {
+      return;
+    }
+    const typedName = window.prompt(
+      `Type "${originalName}" exactly to confirm permanent deletion.`,
+    );
+    if (typedName !== originalName) {
+      toast.error("Workspace name did not match");
+      return;
+    }
+    if (
+      !window.confirm(
+        "Final confirmation: the backup will be permanently erased.",
+      )
+    ) {
+      return;
+    }
+    setWorkingId(backupId);
+    try {
+      await onPermanentDelete(backupId, originalName);
+      toast.success("Backup permanently deleted");
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Unable to permanently delete backup",
+      );
+    } finally {
+      setWorkingId(null);
+    }
+  };
+
+  return (
+    <section className="space-y-4">
+      <div className="flex items-center gap-3">
+        <DatabaseBackup className="w-5 h-5 text-primary" />
+        <h2 className="text-lg font-black uppercase tracking-widest">
+          Deleted workspace backups
+        </h2>
+      </div>
+      {backups === undefined ? (
+        <Skeleton className="h-32 w-full" />
+      ) : backups.length === 0 ? (
+        <GlassCard className="p-6 text-sm text-muted-foreground">
+          No deleted workspace backups.
+        </GlassCard>
+      ) : (
+        backups.map((backup) => (
+          <GlassCard key={backup._id} className="p-5">
+            <div className="flex flex-col md:flex-row md:items-center gap-4">
+              <div className="flex-1 min-w-0">
+                <p className="font-bold">{backup.originalName}</p>
+                <p className="text-xs text-muted-foreground">
+                  /store/{backup.originalSlug} ·{" "}
+                  {backup.ownerEmail ?? "No owner email"}
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Deleted {new Date(backup.deletedAt).toLocaleString()}
+                </p>
+                {backup.restoredAt && (
+                  <p className="mt-1 text-xs text-accent">
+                    Restored {new Date(backup.restoredAt).toLocaleString()}
+                  </p>
+                )}
+              </div>
+              {!backup.restoredAt && (
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void restore(
+                        backup._id,
+                        backup.originalName,
+                        backup.originalSlug,
+                      )
+                    }
+                    disabled={workingId === backup._id}
+                    className="inline-flex items-center gap-1 rounded-sm border border-primary/30 px-3 py-2 text-xs uppercase tracking-wider text-primary disabled:opacity-50"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" /> Restore
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void permanentlyDelete(backup._id, backup.originalName)
+                    }
+                    disabled={workingId === backup._id}
+                    className="inline-flex items-center gap-1 rounded-sm border border-destructive/30 px-3 py-2 text-xs uppercase tracking-wider text-destructive disabled:opacity-50"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Permanent delete
+                  </button>
+                </div>
+              )}
+            </div>
+          </GlassCard>
+        ))
+      )}
+    </section>
+  );
+}
 
 function PlatformAdminConsole() {
   const isPlatformAdmin = useQuery(api.workspaces.isPlatformAdmin);
@@ -30,10 +295,18 @@ function PlatformAdminConsole() {
   const ensureDefault = useMutation(api.workspaces.ensureDefault);
   const reviewRequest = useMutation(api.workspaces.reviewRequest);
   const setWorkspaceStatus = useMutation(api.workspaces.setWorkspaceStatus);
+  const extendTrial = useMutation(api.workspaces.extendTrial);
+  const reactivateWorkspace = useMutation(api.workspaces.reactivateWorkspace);
   const archiveWorkspace = useMutation(api.workspaces.archiveWorkspace);
   const restoreWorkspace = useMutation(api.workspaces.restoreWorkspace);
   const renameWorkspace = useMutation(api.workspaces.renameWorkspace);
   const transferOwnership = useMutation(api.workspaces.transferWorkspaceOwnership);
+  const createWorkspace = useMutation(api.workspaces.createWorkspaceForEmail);
+  const deleteWorkspace = useMutation(api.workspaces.deleteWorkspaceAndBackup);
+  const restoreBackup = useMutation(api.workspaces.restoreWorkspaceFromBackup);
+  const permanentlyDeleteBackup = useMutation(
+    api.workspaces.permanentlyDeleteWorkspaceBackup,
+  );
 
   useEffect(() => {
     if (isPlatformAdmin) {
@@ -98,6 +371,33 @@ function PlatformAdminConsole() {
     }
   };
 
+  const extend = async (
+    workspaceId: Id<"workspaces">,
+    days: number,
+  ) => {
+    try {
+      await extendTrial({ workspaceId, days });
+      toast.success(`Trial extended by ${days} days`);
+      return true;
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Unable to extend trial",
+      );
+      return false;
+    }
+  };
+
+  const reactivate = async (workspaceId: Id<"workspaces">) => {
+    try {
+      await reactivateWorkspace({ workspaceId });
+      toast.success("Workspace manually reactivated");
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Unable to reactivate workspace",
+      );
+    }
+  };
+
   const archive = async (workspaceId: Id<"workspaces">) => {
     try {
       await archiveWorkspace({ workspaceId });
@@ -113,6 +413,41 @@ function PlatformAdminConsole() {
       toast.success("Workspace restored");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Unable to restore workspace");
+    }
+  };
+
+  const deleteWorkspaceWithBackup = async (
+    workspaceId: Id<"workspaces">,
+    name: string,
+  ) => {
+    if (
+      !window.confirm(
+        `Delete "${name}" and move its data into a restoreable backup?`,
+      )
+    ) {
+      return;
+    }
+    const typedName = window.prompt(
+      `Type "${name}" exactly to confirm deletion.`,
+    );
+    if (typedName !== name) {
+      toast.error("Workspace name did not match");
+      return;
+    }
+    if (
+      !window.confirm(
+        "Final confirmation: this removes the workspace URL and live workspace data. A backup will remain.",
+      )
+    ) {
+      return;
+    }
+    try {
+      await deleteWorkspace({ workspaceId });
+      toast.success("Workspace deleted and backed up");
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Unable to delete workspace",
+      );
     }
   };
 
@@ -160,6 +495,10 @@ function PlatformAdminConsole() {
           </div>
         </header>
 
+        <CreateWorkspacePanel
+          onCreate={(name, email) => createWorkspace({ name, email })}
+        />
+
         <section className="space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-lg font-black uppercase tracking-widest">Pending requests</h2>
@@ -180,6 +519,9 @@ function PlatformAdminConsole() {
               }}
               onRename={(name) => rename(workspace._id, name)}
               onTransfer={(userId) => transfer(workspace._id, userId)}
+              onDelete={() =>
+                void deleteWorkspaceWithBackup(workspace._id, workspace.name)
+              }
             />
           ))}
         </section>
@@ -193,6 +535,8 @@ function PlatformAdminConsole() {
               onActivate={() => void setStatus(workspace._id, "active")}
               onSuspend={() => void setStatus(workspace._id, "suspended")}
               onReject={() => void setStatus(workspace._id, "rejected")}
+              onReactivate={() => void reactivate(workspace._id)}
+              onExtendTrial={(days) => extend(workspace._id, days)}
               onArchive={() => {
                 if (window.confirm(`Archive "${workspace.name}"? Its storefront will be disabled, but its data will be retained and can be restored.`)) {
                   void archive(workspace._id);
@@ -201,9 +545,25 @@ function PlatformAdminConsole() {
               onRestore={() => void restore(workspace._id)}
               onRename={(name) => rename(workspace._id, name)}
               onTransfer={(userId) => transfer(workspace._id, userId)}
+              onDelete={() =>
+                void deleteWorkspaceWithBackup(workspace._id, workspace.name)
+              }
             />
           ))}
         </section>
+
+        <WorkspaceBackupsPanel
+          onRestore={async (backupId, name, slug) =>
+            restoreBackup({ backupId, name, slug })
+          }
+          onPermanentDelete={async (backupId, expectedName) =>
+            permanentlyDeleteBackup({
+              backupId,
+              expectedName,
+              confirmation: "DELETE",
+            })
+          }
+        />
       </div>
     </main>
   );
@@ -218,15 +578,22 @@ type WorkspaceCardProps = {
     isDefault: boolean;
     requesterName: string | null;
     requesterEmail: string | null;
+    trialEndsAt: number | null;
+    trialExpiredAt: number | null;
+    billingMode: "trial" | "manual" | "paid" | null;
+    suspensionReason: "trial_expired" | "manual" | null;
   };
   onApprove?: () => void;
   onReject?: () => void;
   onActivate?: () => void;
   onSuspend?: () => void;
+  onReactivate?: () => void;
+  onExtendTrial?: (days: number) => Promise<boolean>;
   onArchive?: () => void;
   onRestore?: () => void;
   onRename?: (name: string) => Promise<boolean>;
   onTransfer?: (userId: Id<"users">) => Promise<boolean>;
+  onDelete?: () => void;
 };
 
 function WorkspaceCard({
@@ -235,15 +602,20 @@ function WorkspaceCard({
   onReject,
   onActivate,
   onSuspend,
+  onReactivate,
+  onExtendTrial,
   onArchive,
   onRestore,
   onRename,
   onTransfer,
+  onDelete,
 }: WorkspaceCardProps) {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [editingName, setEditingName] = useState(false);
   const [name, setName] = useState(workspace.name);
   const [selectedOwner, setSelectedOwner] = useState("");
+  const [trialDays, setTrialDays] = useState("14");
+  const [extendingTrial, setExtendingTrial] = useState(false);
   const details = useQuery(
     api.workspaces.getWorkspaceManagementDetails,
     detailsOpen && !workspace.isDefault ? { workspaceId: workspace._id } : "skip",
@@ -262,6 +634,18 @@ function WorkspaceCard({
     if (!member) return;
     if (!window.confirm(`Transfer ownership of "${workspace.name}" to ${member.name ?? member.email ?? "this member"}?`)) return;
     if (await onTransfer(member.userId)) setSelectedOwner("");
+  };
+
+  const submitTrialExtension = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const days = Number(trialDays);
+    if (!onExtendTrial || !Number.isInteger(days) || days < 1) return;
+    setExtendingTrial(true);
+    try {
+      await onExtendTrial(days);
+    } finally {
+      setExtendingTrial(false);
+    }
   };
 
   return (
@@ -284,6 +668,11 @@ function WorkspaceCard({
       <span className="w-fit rounded-sm border border-border px-2.5 py-1 text-xs uppercase tracking-widest text-muted-foreground">
         {workspace.isDefault ? "Default" : workspace.status}
       </span>
+      {!workspace.isDefault && workspace.trialEndsAt && (
+        <span className="text-xs text-muted-foreground">
+          Trial ends {new Date(workspace.trialEndsAt).toLocaleDateString()}
+        </span>
+      )}
       {workspace.status === "active" && !workspace.isDefault && (
         <div className="flex gap-2">
           <Link
@@ -318,11 +707,54 @@ function WorkspaceCard({
               Suspend
             </button>
           )}
-          {(workspace.status === "suspended" || workspace.status === "rejected") && onActivate && (
-            <button type="button" onClick={onActivate} className="rounded-sm border border-primary/30 px-3 py-2 text-xs uppercase tracking-wider text-primary">
-              Activate
-            </button>
-          )}
+          {workspace.status !== "pending" &&
+            workspace.status !== "rejected" &&
+            onExtendTrial && (
+              <form
+                onSubmit={submitTrialExtension}
+                className="flex items-center gap-2"
+              >
+                <CalendarClock className="h-4 w-4 text-primary" />
+                <input
+                  type="number"
+                  min="1"
+                  max="365"
+                  value={trialDays}
+                  onChange={(event) => setTrialDays(event.target.value)}
+                  aria-label="Trial extension days"
+                  className="w-16 bg-secondary border border-border rounded-sm px-2 py-1.5 text-xs outline-none focus:border-primary"
+                />
+                <button
+                  type="submit"
+                  disabled={extendingTrial}
+                  className="rounded-sm border border-primary/30 px-3 py-2 text-xs uppercase tracking-wider text-primary disabled:opacity-50"
+                >
+                  <Zap className="inline h-3.5 w-3.5 mr-1" />
+                  Extend trial
+                </button>
+              </form>
+            )}
+          {workspace.status === "rejected" &&
+            onActivate && (
+              <button
+                type="button"
+                onClick={onActivate}
+                className="rounded-sm border border-primary/30 px-3 py-2 text-xs uppercase tracking-wider text-primary"
+              >
+                Activate
+              </button>
+            )}
+          {(workspace.status === "suspended" ||
+            workspace.status === "archived") &&
+            onReactivate && (
+              <button
+                type="button"
+                onClick={onReactivate}
+                className="rounded-sm border border-accent/30 px-3 py-2 text-xs uppercase tracking-wider text-accent"
+              >
+                Reactivate
+              </button>
+            )}
           {workspace.status === "archived" && onRestore && (
             <button type="button" onClick={onRestore} className="inline-flex items-center gap-1 rounded-sm border border-primary/30 px-3 py-2 text-xs uppercase tracking-wider text-primary">
               <RotateCcw className="h-3.5 w-3.5" /> Restore
@@ -340,6 +772,15 @@ function WorkspaceCard({
               className="inline-flex items-center gap-1 rounded-sm border border-border px-3 py-2 text-xs uppercase tracking-wider text-muted-foreground hover:text-primary"
             >
               <Pencil className="h-3.5 w-3.5" /> Rename
+            </button>
+          )}
+          {onDelete && (
+            <button
+              type="button"
+              onClick={onDelete}
+              className="inline-flex items-center gap-1 rounded-sm border border-destructive/30 px-3 py-2 text-xs uppercase tracking-wider text-destructive"
+            >
+              <Trash2 className="h-3.5 w-3.5" /> Delete & backup
             </button>
           )}
           <button

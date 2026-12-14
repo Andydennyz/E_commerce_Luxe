@@ -1,9 +1,47 @@
 import { mutation, query } from "./_generated/server";
+import type { MutationCtx } from "./_generated/server";
+import type { Id } from "./_generated/dataModel";
 import { v } from "convex/values";
 import {
   isAuthorizedAdminEmail,
   isAuthorizedAdminUser,
 } from "./adminAccess";
+
+async function claimWorkspacesForEmail(
+  ctx: MutationCtx,
+  userId: Id<"users">,
+  email?: string,
+) {
+  if (!email) return;
+  const normalizedEmail = email.trim().toLowerCase();
+  const workspaces = await ctx.db
+    .query("workspaces")
+    .withIndex("by_owner_email", (q) =>
+      q.eq("ownerEmail", normalizedEmail),
+    )
+    .take(50);
+  for (const workspace of workspaces) {
+    if (workspace.createdBy && workspace.createdBy !== userId) continue;
+    if (!workspace.createdBy) {
+      await ctx.db.patch(workspace._id, { createdBy: userId });
+    }
+    const membership = await ctx.db
+      .query("workspaceMemberships")
+      .withIndex("by_user_and_workspace", (q) =>
+        q.eq("userId", userId).eq("workspaceId", workspace._id),
+      )
+      .unique();
+    if (!membership) {
+      await ctx.db.insert("workspaceMemberships", {
+        workspaceId: workspace._id,
+        userId,
+        role: "admin",
+      });
+    } else if (membership.role !== "admin") {
+      await ctx.db.patch(membership._id, { role: "admin" });
+    }
+  }
+}
 
 export const updateCurrentUser = mutation({
   args: {},
@@ -25,16 +63,19 @@ export const updateCurrentUser = mutation({
         avatar: identity.profileUrl,
         role: isAdminEmail ? "admin" : "user",
       });
+      await claimWorkspacesForEmail(ctx, existing._id, identity.email);
       return existing._id;
     }
 
-    return await ctx.db.insert("users", {
+    const userId = await ctx.db.insert("users", {
       tokenIdentifier: identity.tokenIdentifier,
       name: identity.name,
       email: identity.email,
       avatar: identity.profileUrl,
       role: isAdminEmail ? "admin" : "user",
     });
+    await claimWorkspacesForEmail(ctx, userId, identity.email);
+    return userId;
   },
 });
 

@@ -25,6 +25,9 @@ const DashboardPage = lazy(() => import("./pages/dashboard/page.tsx"));
 const WorkspacePage = lazy(() => import("./pages/workspaces/page.tsx"));
 const PlatformAdminPage = lazy(() => import("./pages/platform-admin/page.tsx"));
 const WorkspaceInvitePage = lazy(() => import("./pages/workspace-invite/page.tsx"));
+const WorkspaceStatusPage = lazy(
+  () => import("./pages/workspace-status/page.tsx"),
+);
 
 function PageLoader() {
   return (
@@ -80,6 +83,10 @@ export default function App() {
           <Route
             path="/workspace-invite/:token"
             element={<Suspense fallback={<PageLoader />}><WorkspaceInvitePage /></Suspense>}
+          />
+          <Route
+            path="/store/:workspaceSlug/status"
+            element={<Suspense fallback={<PageLoader />}><WorkspaceStatusPage /></Suspense>}
           />
           <Route path="/store/:workspaceSlug/*" element={<StoreRoutes />} />
           <Route path="/*" element={<StoreRoutes />} />
