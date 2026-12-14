@@ -71,31 +71,20 @@ const STATUS_COLORS: Record<string, string> = {
 
 function AdminGuard({ children }: { children: React.ReactNode }) {
   const user = useQuery(api.users.getCurrentUser);
-  const { slug, workspace } = useWorkspace();
-  const workspaceRole = useQuery(
-    api.workspaces.getMyRole,
-    slug && workspace ? { workspaceId: workspace._id } : "skip",
-  );
   const unauthorizedAlertShown = useRef(false);
 
   useEffect(() => {
-    const authorized = slug
-      ? workspaceRole
-        ? workspaceRole.isWorkspaceAdmin || workspaceRole.isWorkspaceStaff
-        : undefined
-      : user?.role === "admin";
+    const authorized = user?.role === "admin";
     if (authorized === false && !unauthorizedAlertShown.current) {
       unauthorizedAlertShown.current = true;
       toast.error("You are not authorized to access the admin page.");
     }
-  }, [slug, user, workspaceRole]);
+  }, [user]);
 
-  if (user === undefined || (slug && workspaceRole === undefined)) {
+  if (user === undefined) {
     return <Skeleton className="h-64 w-full" />;
   }
-  const authorized = slug
-    ? workspaceRole?.isWorkspaceAdmin || workspaceRole?.isWorkspaceStaff
-    : user?.role === "admin";
+  const authorized = user?.role === "admin";
   if (!authorized) {
     return (
       <div className="text-center py-20" role="alert">

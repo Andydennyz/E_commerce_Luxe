@@ -50,7 +50,7 @@ export const getCurrentUser = query({
     if (!user) return null;
     return {
       ...user,
-      role: isAuthorizedAdminEmail(identity.email) ? user.role : "user" as const,
+      role: isAuthorizedAdminUser(user, identity.email) ? "admin" as const : "user" as const,
     };
   },
 });

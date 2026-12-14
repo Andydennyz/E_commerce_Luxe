@@ -8,25 +8,80 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-// Verify Paystack webhook HMAC-SHA512 signature using Web Crypto API
-async function verifyPaystackSignature(
-  body: string,
-  signature: string,
-  secret: string,
-): Promise<boolean> {
-  const enc = new TextEncoder();
+function constantTimeEqual(left: Uint8Array, right: Uint8Array): boolean {
+  if (left.length !== right.length) return false;
+  let difference = 0;
+  for (let index = 0; index < left.length; index += 1) {
+    difference |= left[index] ^ right[index];
+  }
+  return difference === 0;
+}
+
+function hexToBytes(hex: string): Uint8Array | null {
+  if (!/^[0-9a-f]{128}$/.test(hex)) return null;
+  const bytes = new Uint8Array(64);
+  for (let index = 0; index < bytes.length; index += 1) {
+    bytes[index] = Number.parseInt(hex.slice(index * 2, index * 2 + 2), 16);
+  }
+  return bytes;
+}
+
+async function hmacSha512(secret: string, value: string): Promise<Uint8Array> {
+  const encoder = new TextEncoder();
   const key = await crypto.subtle.importKey(
     "raw",
-    enc.encode(secret),
+    encoder.encode(secret),
     { name: "HMAC", hash: "SHA-512" },
     false,
     ["sign"],
   );
-  const sigBuffer = await crypto.subtle.sign("HMAC", key, enc.encode(body));
-  const hex = Array.from(new Uint8Array(sigBuffer))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
-  return hex === signature;
+  const signature = await crypto.subtle.sign("HMAC", key, encoder.encode(value));
+  return new Uint8Array(signature);
+}
+
+async function verifyPaystackSigningHeader(
+  body: string,
+  header: string,
+  secret: string,
+): Promise<boolean> {
+  let timestamp: string | null = null;
+  const signatures: string[] = [];
+
+  for (const part of header.split(",")) {
+    const separator = part.indexOf("=");
+    if (separator === -1) continue;
+    const key = part.slice(0, separator).trim();
+    const value = part.slice(separator + 1).trim();
+    if (key === "t") {
+      if (timestamp !== null || !/^[0-9]+$/.test(value)) return false;
+      timestamp = value;
+    } else if (key === "v1") {
+      const keySeparator = value.indexOf(":");
+      if (keySeparator !== -1) {
+        signatures.push(value.slice(keySeparator + 1));
+      }
+    }
+  }
+
+  if (timestamp === null || signatures.length === 0) return false;
+  const now = Math.floor(Date.now() / 1000);
+  if (Math.abs(now - Number(timestamp)) > 300) return false;
+
+  const expected = await hmacSha512(secret, `${timestamp}.${body}`);
+  return signatures.some((signature) => {
+    const bytes = hexToBytes(signature);
+    return bytes !== null && constantTimeEqual(expected, bytes);
+  });
+}
+
+async function verifyLegacyPaystackSignature(
+  body: string,
+  signature: string,
+  secret: string,
+): Promise<boolean> {
+  const expected = await hmacSha512(secret, body);
+  const bytes = hexToBytes(signature);
+  return bytes !== null && constantTimeEqual(expected, bytes);
 }
 
 // M-Pesa STK Push callback endpoint
@@ -100,14 +155,41 @@ http.route({
   handler: httpAction(async (ctx, request) => {
     try {
       const rawBody = await request.text();
-      const signature = request.headers.get("x-paystack-signature") ?? "";
-      const secret = process.env.PAYSTACK_SECRET_KEY ?? "";
+      const signingHeader = request.headers.get("paystack-signature") ?? "";
+      const legacySignature = request.headers.get("x-paystack-signature") ?? "";
 
-      if (!secret) {
-        console.error("Paystack webhook rejected because PAYSTACK_SECRET_KEY is not configured");
-        return new Response("Webhook is not configured", { status: 500 });
+      if (!signingHeader && !legacySignature) {
+        return new Response("Missing signature", { status: 400 });
       }
-      const valid = await verifyPaystackSignature(rawBody, signature, secret);
+
+      let valid = false;
+      if (signingHeader) {
+        const signingSecret = process.env.PAYSTACK_WEBHOOK_SECRET ?? "";
+        if (!signingSecret) {
+          console.error(
+            "Paystack webhook rejected because PAYSTACK_WEBHOOK_SECRET is not configured",
+          );
+          return new Response("Webhook is not configured", { status: 500 });
+        }
+        valid = await verifyPaystackSigningHeader(
+          rawBody,
+          signingHeader,
+          signingSecret,
+        );
+      } else {
+        const legacySecret = process.env.PAYSTACK_SECRET_KEY ?? "";
+        if (!legacySecret) {
+          console.error(
+            "Paystack webhook rejected because PAYSTACK_SECRET_KEY is not configured",
+          );
+          return new Response("Webhook is not configured", { status: 500 });
+        }
+        valid = await verifyLegacyPaystackSignature(
+          rawBody,
+          legacySignature,
+          legacySecret,
+        );
+      }
       if (!valid) {
         return new Response("Unauthorized", { status: 401 });
       }
