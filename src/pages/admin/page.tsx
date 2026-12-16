@@ -197,15 +197,19 @@ function DashboardTab() {
       </GlassCard>}
 
       {/* Demo Data */}
-      {!slug && <GlassCard className="p-6">
-        <h3 className="font-black uppercase tracking-widest text-sm mb-3 flex items-center gap-2">
-          <Package className="w-4 h-4 text-primary" /> Demo Data
-        </h3>
-        <p className="text-sm text-muted-foreground mb-4">Restore the original 11 demo products and 4 categories. This will replace all existing products and categories.</p>
-        <NeonButton variant="purple" size="sm" onClick={handleRestoreDemoData} disabled={seeding}>
-          {seeding ? "Restoring..." : "Restore Demo Products"}
-        </NeonButton>
-      </GlassCard>}
+      {!slug && (
+        <div hidden>
+          <GlassCard className="p-6">
+            <h3 className="font-black uppercase tracking-widest text-sm mb-3 flex items-center gap-2">
+              <Package className="w-4 h-4 text-primary" /> Demo Data
+            </h3>
+            <p className="text-sm text-muted-foreground mb-4">Restore the original 11 demo products and 4 categories. This will replace all existing products and categories.</p>
+            <NeonButton variant="purple" size="sm" onClick={handleRestoreDemoData} disabled={seeding}>
+              {seeding ? "Restoring..." : "Restore Demo Products"}
+            </NeonButton>
+          </GlassCard>
+        </div>
+      )}
     </div>
   );
 }
