@@ -390,12 +390,13 @@ export default function ShopPage() {
               >
                 No Products Yet
               </h2>
-              <p className="text-muted-foreground max-w-sm mx-auto">
+              <p hidden className="text-muted-foreground max-w-sm mx-auto">
                 The shop is empty. Load the demo catalogue to see how products
                 look and feel.
               </p>
             </div>
             <button
+              hidden
               onClick={handleSeed}
               disabled={seeding}
               className="inline-flex items-center gap-2 px-8 py-4 bg-primary text-primary-foreground font-bold uppercase tracking-widest text-sm rounded-sm hover:shadow-[0_0_30px_rgba(168,85,247,0.5)] transition-all disabled:opacity-50 cursor-pointer"
