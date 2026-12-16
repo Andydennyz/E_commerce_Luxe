@@ -26,6 +26,7 @@ export default function ProductPage() {
   const product = useQuery(api.products.getBySlug, { slug: slug ?? "", ...workspaceArgs });
   const reviews = useQuery(api.reviews.getProductReviews, product ? { productId: product._id, ...workspaceArgs } : "skip");
   const userReview = useQuery(api.reviews.getUserReview, product ? { productId: product._id, ...workspaceArgs } : "skip");
+  const canReview = useQuery(api.reviews.canReview, product ? { productId: product._id, ...workspaceArgs } : "skip");
   const related = useQuery(api.products.getRelated, product ? { categoryId: product.categoryId, excludeId: product._id, ...workspaceArgs } : "skip");
   const isWishlisted = useQuery(api.wishlist.isInWishlist, product ? { productId: product._id, ...workspaceArgs } : "skip");
 
@@ -524,7 +525,9 @@ export default function ProductPage() {
 
             {/* Write review form */}
             <Authenticated>
-              {userReview ? (
+              {userReview === undefined ? (
+                <Skeleton className="h-52 rounded-md" />
+              ) : userReview ? (
                 <GlassCard className="p-6 space-y-3 h-fit">
                   <h3 className="font-bold uppercase tracking-wider text-sm">Your Review</h3>
                   <div className="flex gap-0.5 mb-1">
@@ -536,6 +539,21 @@ export default function ProductPage() {
                   <p className="text-sm text-muted-foreground">{userReview.body}</p>
                   <p className="text-xs text-primary uppercase tracking-widest">You have already reviewed this product</p>
                 </GlassCard>
+              ) : canReview === false ? (
+                <GlassCard className="p-6 space-y-4 h-fit">
+                  <h3 className="font-bold uppercase tracking-wider text-sm">Subscribe to Review</h3>
+                  <p className="text-sm text-muted-foreground">
+                    Join the newsletter to unlock the review form and share your experience.
+                  </p>
+                  <a
+                    href="#newsletter"
+                    className="inline-flex w-full items-center justify-center rounded-sm bg-primary px-4 py-3 text-sm font-semibold uppercase tracking-widest text-primary-foreground transition-all hover:shadow-[0_0_20px_rgba(168,85,247,0.5)]"
+                  >
+                    Subscribe to unlock reviews
+                  </a>
+                </GlassCard>
+              ) : canReview === undefined ? (
+                <Skeleton className="h-52 rounded-md" />
               ) : (
               <GlassCard className="p-6 space-y-4 h-fit">
                 <h3 className="font-bold uppercase tracking-wider text-sm">Write a Review</h3>

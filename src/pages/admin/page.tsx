@@ -1475,20 +1475,20 @@ function AdminContent() {
     <div className="grid lg:grid-cols-5 gap-6">
       {/* Sidebar */}
       <div className="lg:col-span-1">
-        <GlassCard className="p-3 space-y-1 lg:sticky lg:top-24">
+        <GlassCard className="grid grid-cols-2 sm:grid-cols-3 gap-1 p-3 lg:block lg:space-y-1 lg:sticky lg:top-24">
           {tabs.map(({ id, label, icon: Icon }) => (
             <button
               key={id}
               onClick={() => setActiveTab(id)}
               className={cn(
-                "w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-sm font-semibold uppercase tracking-widest transition-all cursor-pointer",
+                "w-full min-h-11 flex items-center gap-2 px-2 py-2 rounded-sm text-[10px] sm:text-xs lg:text-sm font-semibold uppercase tracking-wide lg:tracking-widest transition-all cursor-pointer",
                 activeTab === id
                   ? "bg-primary/20 text-primary border border-primary/30"
                   : "text-muted-foreground hover:text-foreground hover:bg-secondary",
               )}
             >
               <Icon className="w-4 h-4 shrink-0" />
-              <span className="hidden lg:block">{label}</span>
+              <span className="min-w-0 text-left leading-tight">{label}</span>
               {id === "messages" && (unreadMessages ?? 0) > 0 && (
                 <span className="ml-auto min-w-5 h-5 px-1.5 rounded-full bg-primary text-primary-foreground text-[10px] font-bold flex items-center justify-center">
                   {unreadMessages}
@@ -1501,7 +1501,7 @@ function AdminContent() {
             className="w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-sm font-semibold uppercase tracking-widest transition-all cursor-pointer text-muted-foreground hover:text-destructive hover:bg-destructive/10 mt-4"
           >
             <LogOut className="w-4 h-4 shrink-0" />
-            <span className="hidden lg:block">Sign Out</span>
+            <span>Sign Out</span>
           </button>
         </GlassCard>
       </div>

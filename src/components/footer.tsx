@@ -11,7 +11,7 @@ import {
   Globe,
 } from "lucide-react";
 import { useState } from "react";
-import { useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
 import { useRequireAuth } from "@/hooks/use-require-auth.ts";
 import { api } from "@/convex/_generated/api.js";
@@ -54,17 +54,28 @@ export default function Footer() {
   const [email, setEmail] = useState("");
   const { requireAuth } = useRequireAuth();
   const { slug, name } = useWorkspace();
+  const workspaceArgs = slug ? { workspaceSlug: slug } : {};
+  const isSubscribed = useQuery(api.reviews.isSubscribed, workspaceArgs);
+  const subscribeNewsletter = useMutation(api.reviews.subscribeNewsletter);
   const socialLinks = useQuery(
     api.about.listSocialLinks,
-    slug ? { workspaceSlug: slug } : {},
+    workspaceArgs,
   );
 
   const handleSubscribe = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!(await requireAuth("subscribe"))) return;
-    if (email) {
-      toast.success("Subscribed! Welcome to the future of fashion.");
+    if (isSubscribed) {
+      toast.info("You’re already subscribed.");
+      return;
+    }
+    try {
+      await subscribeNewsletter({ email, ...workspaceArgs });
+      toast.success("Subscribed! You can now leave product reviews.");
       setEmail("");
+    } catch (error) {
+      console.error("Newsletter subscription failed:", error);
+      toast.error("Could not subscribe. Please try again.");
     }
   };
 
@@ -72,7 +83,7 @@ export default function Footer() {
     <footer className="bg-card/40 border-t border-border/50 mt-auto">
       {/* Newsletter */}
       <div className="border-b border-border/50">
-        <div className="max-w-7xl mx-auto px-4 md:px-6 py-12">
+        <div id="newsletter" className="max-w-7xl mx-auto px-4 md:px-6 py-12">
           <div className="flex flex-col md:flex-row items-center justify-between gap-6">
             <div>
               <h3
@@ -82,7 +93,7 @@ export default function Footer() {
                 JOIN THE FUTURE
               </h3>
               <p className="text-muted-foreground text-sm">
-                Subscribe for exclusive drops, early access, and neon deals.
+                Subscribe for exclusive drops, early access, neon deals, and the ability to leave product reviews.
               </p>
             </div>
             <form onSubmit={handleSubscribe} className="flex w-full md:w-auto gap-2">
@@ -91,13 +102,15 @@ export default function Footer() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="your@email.com"
+                required
                 className="flex-1 md:w-72 bg-secondary border border-border focus:border-primary px-4 py-3 text-sm rounded-sm outline-none transition-all text-foreground placeholder-muted-foreground"
               />
               <button
                 type="submit"
-                className="bg-primary text-primary-foreground px-6 py-3 rounded-sm text-sm font-semibold uppercase tracking-widest flex items-center gap-2 hover:shadow-[0_0_20px_rgba(168,85,247,0.5)] transition-all cursor-pointer"
+                disabled={Boolean(isSubscribed)}
+                className="bg-primary text-primary-foreground px-6 py-3 rounded-sm text-sm font-semibold uppercase tracking-widest flex items-center gap-2 hover:shadow-[0_0_20px_rgba(168,85,247,0.5)] transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
               >
-                Subscribe <ArrowRight className="w-4 h-4" />
+                {isSubscribed ? "Subscribed" : "Subscribe"} <ArrowRight className="w-4 h-4" />
               </button>
             </form>
           </div>

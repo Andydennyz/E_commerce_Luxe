@@ -161,7 +161,17 @@ export default defineSchema({
     .index("by_product", ["productId"])
     .index("by_user", ["userId"])
     .index("by_workspace", ["workspaceId"])
-    .index("by_workspace_and_product", ["workspaceId", "productId"]),
+    .index("by_workspace_and_product", ["workspaceId", "productId"])
+    .index("by_workspace_product_user", ["workspaceId", "productId", "userId"]),
+
+  newsletterSubscribers: defineTable({
+    workspaceId: v.optional(v.id("workspaces")),
+    userId: v.id("users"),
+    email: v.string(),
+    subscribedAt: v.number(),
+  })
+    .index("by_user", ["userId"])
+    .index("by_workspace_and_user", ["workspaceId", "userId"]),
 
   wishlist: defineTable({
     workspaceId: v.optional(v.id("workspaces")),
