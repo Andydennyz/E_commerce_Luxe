@@ -9,13 +9,16 @@ export const getWishlist = query({
     if (!identity) return [];
     const user = await ctx.db
       .query("users")
-      .withIndex("by_token", (q) => q.eq("tokenIdentifier", identity.tokenIdentifier))
+      .withIndex("by_token", (q) =>
+        q.eq("tokenIdentifier", identity.tokenIdentifier),
+      )
       .unique();
     if (!user) return [];
     const workspace = args.workspaceSlug
       ? await findWorkspaceBySlug(ctx, args.workspaceSlug)
       : null;
-    if (args.workspaceSlug && (!workspace || workspace.status !== "active")) return [];
+    if (args.workspaceSlug && (!workspace || workspace.status !== "active"))
+      return [];
     const items = workspace
       ? await ctx.db
           .query("wishlist")
@@ -39,6 +42,50 @@ export const getWishlist = query({
   },
 });
 
+export const getWishlistProductIds = query({
+  args: { workspaceSlug: v.optional(v.string()) },
+  returns: v.object({
+    productIds: v.array(v.id("products")),
+    hasMore: v.boolean(),
+  }),
+  handler: async (ctx, args) => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) return { productIds: [], hasMore: false };
+    const user = await ctx.db
+      .query("users")
+      .withIndex("by_token", (q) =>
+        q.eq("tokenIdentifier", identity.tokenIdentifier),
+      )
+      .unique();
+    if (!user) return { productIds: [], hasMore: false };
+    const workspace = args.workspaceSlug
+      ? await findWorkspaceBySlug(ctx, args.workspaceSlug)
+      : null;
+    if (args.workspaceSlug && (!workspace || workspace.status !== "active")) {
+      return { productIds: [], hasMore: false };
+    }
+
+    const items = workspace
+      ? await ctx.db
+          .query("wishlist")
+          .withIndex("by_workspace_and_user", (q) =>
+            q.eq("workspaceId", workspace._id).eq("userId", user._id),
+          )
+          .take(101)
+      : await ctx.db
+          .query("wishlist")
+          .withIndex("by_workspace_and_user", (q) =>
+            q.eq("workspaceId", undefined).eq("userId", user._id),
+          )
+          .take(101);
+
+    return {
+      productIds: items.slice(0, 100).map((item) => item.productId),
+      hasMore: items.length > 100,
+    };
+  },
+});
+
 export const toggleWishlist = mutation({
   args: { productId: v.id("products"), workspaceSlug: v.optional(v.string()) },
   handler: async (ctx, args) => {
@@ -46,7 +93,9 @@ export const toggleWishlist = mutation({
     if (!identity) throw new Error("Unauthorized");
     const user = await ctx.db
       .query("users")
-      .withIndex("by_token", (q) => q.eq("tokenIdentifier", identity.tokenIdentifier))
+      .withIndex("by_token", (q) =>
+        q.eq("tokenIdentifier", identity.tokenIdentifier),
+      )
       .unique();
     if (!user) throw new Error("User not found");
     const workspace = args.workspaceSlug
@@ -116,13 +165,16 @@ export const isInWishlist = query({
     if (!identity) return false;
     const user = await ctx.db
       .query("users")
-      .withIndex("by_token", (q) => q.eq("tokenIdentifier", identity.tokenIdentifier))
+      .withIndex("by_token", (q) =>
+        q.eq("tokenIdentifier", identity.tokenIdentifier),
+      )
       .unique();
     if (!user) return false;
     const workspace = args.workspaceSlug
       ? await findWorkspaceBySlug(ctx, args.workspaceSlug)
       : null;
-    if (args.workspaceSlug && (!workspace || workspace.status !== "active")) return false;
+    if (args.workspaceSlug && (!workspace || workspace.status !== "active"))
+      return false;
     const existing = workspace
       ? await ctx.db
           .query("wishlist")

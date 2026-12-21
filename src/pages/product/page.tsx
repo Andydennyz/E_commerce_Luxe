@@ -84,39 +84,47 @@ export default function ProductPage() {
 
   const handleAddToCart = async () => {
     if (!(await requireAuth("add items to your cart"))) return;
-    try {
-      if (customMode) {
-        const attributes = customAttributes
-          .map(({ name, value }) => ({ name: name.trim(), value: value.trim() }))
-          .filter(({ name, value }) => name && value);
-        if (attributes.length === 0 || attributes.length !== customAttributes.length) {
-          toast.error("Please complete each custom attribute");
-          return;
-        }
-        await recordCartAddition({
-          productId: product._id,
-          quantity,
-          size: "Custom",
-          color: "Custom",
-          ...workspaceArgs,
-        });
-        addItem(product, quantity, "Custom", "Custom", attributes);
-      } else {
-        if (product.sizes.length > 0 && !selectedSize) { toast.error("Please select a size"); return; }
-        if (product.colors.length > 0 && !selectedColor) { toast.error("Please select a color"); return; }
-        await recordCartAddition({
-          productId: product._id,
-          quantity,
-          size: selectedSize ?? "N/A",
-          color: selectedColor ?? "N/A",
-          ...workspaceArgs,
-        });
-        addItem(product, quantity, selectedSize ?? "N/A", selectedColor ?? "N/A");
+    let size: string;
+    let color: string;
+    let attributes: { name: string; value: string }[] | undefined;
+    if (customMode) {
+      attributes = customAttributes
+        .map(({ name, value }) => ({ name: name.trim(), value: value.trim() }))
+        .filter(({ name, value }) => name && value);
+      if (attributes.length === 0 || attributes.length !== customAttributes.length) {
+        toast.error("Please complete each custom attribute");
+        return;
       }
-      setAddedToCart(true);
-      toast.success("Added to cart!");
-      setTimeout(() => setAddedToCart(false), 2500);
-    } catch { toast.error("Could not add this item to your cart"); }
+      size = "Custom";
+      color = "Custom";
+    } else {
+      if (product.sizes.length > 0 && !selectedSize) { toast.error("Please select a size"); return; }
+      if (product.colors.length > 0 && !selectedColor) { toast.error("Please select a color"); return; }
+      size = selectedSize ?? "N/A";
+      color = selectedColor ?? "N/A";
+    }
+
+    try {
+      addItem(product, quantity, size, color, attributes);
+    } catch (error) {
+      console.error("Failed to add product to the local cart:", error);
+      toast.error("Could not add this item to your cart");
+      return;
+    }
+
+    setAddedToCart(true);
+    toast.success("Added to cart!");
+    setTimeout(() => setAddedToCart(false), 2500);
+    void recordCartAddition({
+      productId: product._id,
+      quantity,
+      size,
+      color,
+      ...workspaceArgs,
+    }).catch((error: unknown) => {
+      console.error("Failed to record cart addition:", error);
+      toast.error("Item is in your cart, but activity could not be recorded.");
+    });
   };
 
   const handleWishlist = async () => {

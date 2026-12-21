@@ -163,6 +163,9 @@ export default function ShopPage() {
               {/* Sort */}
               <div className="relative hidden sm:block">
                 <select
+                  id="shop-sort"
+                  name="sort"
+                  aria-label="Sort products"
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value)}
                   className="appearance-none bg-secondary border border-border rounded-sm px-4 py-2.5 pr-8 text-sm text-foreground outline-none focus:border-primary transition-all cursor-pointer"
@@ -197,6 +200,9 @@ export default function ShopPage() {
           <div className="relative max-w-lg">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
             <input
+              id="shop-search"
+              name="search"
+              aria-label="Search products"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               placeholder="Search products..."
@@ -300,15 +306,20 @@ export default function ShopPage() {
                   </div>
                   {/* Price */}
                   <div>
-                    <p className="text-xs uppercase tracking-widest text-muted-foreground mb-3">
+                    <label
+                      htmlFor="shop-max-price"
+                      className="block text-xs uppercase tracking-widest text-muted-foreground mb-3"
+                    >
                       Max Price:{" "}
                       <span className="text-foreground">
                         {maxPrice === null
                           ? "No limit"
                           : `Ksh ${maxPrice.toLocaleString("en-KE")}`}
                       </span>
-                    </p>
+                    </label>
                     <input
+                      id="shop-max-price"
+                      name="maxPrice"
                       type="range"
                       min={0}
                       max={MAX_PRICE_FILTER}

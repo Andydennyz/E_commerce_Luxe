@@ -3,7 +3,10 @@ import { useInView } from "react-intersection-observer";
 import { Link } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
 import NeonButton from "@/components/neon-button.tsx";
-import { useWorkspace, workspacePath } from "@/components/providers/workspace.tsx";
+import {
+  useWorkspace,
+  workspacePath,
+} from "@/components/providers/workspace.tsx";
 
 const galleryImages = [
   {
@@ -65,6 +68,7 @@ export default function GallerySection() {
               alt={`Gallery ${i + 1}`}
               className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110"
               loading="lazy"
+              decoding="async"
             />
             <div className="absolute inset-0 bg-gradient-to-t from-background/60 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-end p-4">
               <span className="text-xs uppercase tracking-widest text-foreground font-semibold">

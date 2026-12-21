@@ -3,7 +3,10 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, Sparkles } from "lucide-react";
 import NeonButton from "@/components/neon-button.tsx";
-import { useWorkspace, workspacePath } from "@/components/providers/workspace.tsx";
+import {
+  useWorkspace,
+  workspacePath,
+} from "@/components/providers/workspace.tsx";
 
 function getISOWeek(date: Date) {
   const thursday = new Date(
@@ -19,6 +22,32 @@ function getISOWeek(date: Date) {
   );
 }
 
+function HeroClock() {
+  const [currentTime, setCurrentTime] = useState(() => new Date());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setCurrentTime(new Date()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  return (
+    <time
+      dateTime={currentTime.toISOString()}
+      className="block -mt-4 mb-6 text-xs uppercase tracking-widest text-muted-foreground"
+    >
+      {currentTime.toLocaleDateString(undefined, { month: "long" })} · Week{" "}
+      {getISOWeek(currentTime)} ·{" "}
+      {currentTime.toLocaleDateString(undefined, { weekday: "long" })}{" "}
+      {currentTime.getDate()} ·{" "}
+      {currentTime.toLocaleTimeString(undefined, {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      })}
+    </time>
+  );
+}
+
 const heroImages = [
   "https://images.unsplash.com/photo-1777146536285-e70e21c953eb?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&w=1080",
   "https://images.unsplash.com/photo-1770236512224-794bda74b28f?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&w=1080",
@@ -29,7 +58,12 @@ const heroImages = [
 const PARTICLES = Array.from({ length: 16 }, (_, i) => ({
   left: `${(i * 6.25 + 3) % 100}%`,
   top: `${(i * 13 + 7) % 100}%`,
-  color: i % 3 === 0 ? "oklch(0.65 0.28 300)" : i % 3 === 1 ? "oklch(0.62 0.22 240)" : "oklch(0.72 0.2 330)",
+  color:
+    i % 3 === 0
+      ? "oklch(0.65 0.28 300)"
+      : i % 3 === 1
+        ? "oklch(0.62 0.22 240)"
+        : "oklch(0.72 0.2 330)",
   duration: 3 + (i % 4),
   delay: (i * 0.4) % 5,
 }));
@@ -37,18 +71,15 @@ const PARTICLES = Array.from({ length: 16 }, (_, i) => ({
 export default function HeroSection() {
   const { slug } = useWorkspace();
   const containerRef = useRef<HTMLDivElement>(null);
-  const [currentTime, setCurrentTime] = useState(() => new Date());
   const { scrollY } = useScroll();
   const y = useTransform(scrollY, [0, 600], [0, 180]);
   const opacity = useTransform(scrollY, [0, 400], [1, 0]);
 
-  useEffect(() => {
-    const timer = window.setInterval(() => setCurrentTime(new Date()), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
-
   return (
-    <section ref={containerRef} className="relative min-h-screen flex items-center overflow-hidden">
+    <section
+      ref={containerRef}
+      className="relative min-h-screen flex items-center overflow-hidden"
+    >
       {/* Parallax Background */}
       <motion.div style={{ y }} className="absolute inset-0 z-0">
         <img
@@ -70,15 +101,21 @@ export default function HeroSection() {
             className="absolute w-1 h-1 rounded-full"
             style={{ left: p.left, top: p.top, backgroundColor: p.color }}
             animate={{ y: [0, -30, 0], opacity: [0, 1, 0], scale: [0, 1.5, 0] }}
-            transition={{ duration: p.duration, repeat: Infinity, delay: p.delay }}
+            transition={{
+              duration: p.duration,
+              repeat: Infinity,
+              delay: p.delay,
+            }}
           />
         ))}
       </div>
 
       {/* Neon grid lines */}
-      <div className="absolute inset-0 z-0 opacity-10"
+      <div
+        className="absolute inset-0 z-0 opacity-10"
         style={{
-          backgroundImage: "linear-gradient(oklch(0.65 0.28 300) 1px, transparent 1px), linear-gradient(90deg, oklch(0.65 0.28 300) 1px, transparent 1px)",
+          backgroundImage:
+            "linear-gradient(oklch(0.65 0.28 300) 1px, transparent 1px), linear-gradient(90deg, oklch(0.65 0.28 300) 1px, transparent 1px)",
           backgroundSize: "80px 80px",
         }}
       />
@@ -97,24 +134,10 @@ export default function HeroSection() {
           >
             <Sparkles className="w-4 h-4 text-primary" />
             <span className="text-xs uppercase tracking-[0.3em] text-primary font-semibold">
-              New Collection {currentTime.getFullYear()}
+              New Collection {new Date().getFullYear()}
             </span>
           </motion.div>
-          <time
-            dateTime={currentTime.toISOString()}
-            className="block -mt-4 mb-6 text-xs uppercase tracking-widest text-muted-foreground"
-          >
-            {currentTime.toLocaleDateString(undefined, { month: "long" })} ·{" "}
-            Week {getISOWeek(currentTime)} ·{" "}
-            {currentTime.toLocaleDateString(undefined, { weekday: "long" })}{" "}
-            {currentTime.getDate()}{" "}
-            ·{" "}
-            {currentTime.toLocaleTimeString(undefined, {
-              hour: "2-digit",
-              minute: "2-digit",
-              second: "2-digit",
-            })}
-          </time>
+          <HeroClock />
 
           <motion.h1
             initial={{ opacity: 0, y: 40 }}

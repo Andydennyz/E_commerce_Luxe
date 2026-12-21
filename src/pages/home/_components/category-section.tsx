@@ -4,7 +4,10 @@ import { Link } from "react-router-dom";
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api.js";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
-import { useWorkspace, workspacePath } from "@/components/providers/workspace.tsx";
+import {
+  useWorkspace,
+  workspacePath,
+} from "@/components/providers/workspace.tsx";
 
 const categoryStyles = [
   {
@@ -28,7 +31,10 @@ const categoryStyles = [
 export default function CategorySection() {
   const { ref, inView } = useInView({ triggerOnce: true, threshold: 0.1 });
   const { slug } = useWorkspace();
-  const categories = useQuery(api.categories.list, slug ? { workspaceSlug: slug } : {});
+  const categories = useQuery(
+    api.categories.list,
+    slug ? { workspaceSlug: slug } : {},
+  );
 
   return (
     <section ref={ref} className="py-20 px-4 md:px-6 max-w-7xl mx-auto">
@@ -71,7 +77,10 @@ export default function CategorySection() {
                 transition={{ duration: 0.5, delay: i * 0.1 }}
               >
                 <Link
-                  to={workspacePath(slug, `/shop?categoryId=${encodeURIComponent(cat._id)}`)}
+                  to={workspacePath(
+                    slug,
+                    `/shop?categoryId=${encodeURIComponent(cat._id)}`,
+                  )}
                   className={`group relative overflow-hidden rounded-md aspect-[2/3] flex flex-col justify-end p-4 md:p-6 border border-border/30 transition-all duration-400 ${style.glow}`}
                 >
                   {(cat.images?.[0] || cat.image) && (
@@ -80,6 +89,7 @@ export default function CategorySection() {
                       alt={cat.name}
                       className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-110"
                       loading="lazy"
+                      decoding="async"
                     />
                   )}
                   <div
@@ -106,6 +116,7 @@ export default function CategorySection() {
                             alt={`${cat.name} alternate view ${imageIndex + 1}`}
                             className="w-9 h-9 rounded-sm border border-border/60 object-cover"
                             loading="lazy"
+                            decoding="async"
                           />
                         ))}
                         {cat.images.length > 4 && (
