@@ -1,6 +1,8 @@
 <!-- convex-ai-start -->
 
-This project uses [Convex](https://convex.dev) as its backend.
+# Project Guidelines
+
+This project uses [Convex](https://convex.dev) as its backend
 
 When working on Convex code, **always read
 `convex/_generated/ai/guidelines.md` first** for important guidelines on
