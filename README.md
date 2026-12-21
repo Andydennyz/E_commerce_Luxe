@@ -243,6 +243,39 @@ Before deploying to a new production domain:
 4. Test authentication, cart operations, and payment workflows.
 5. Confirm that private credentials are not included in the frontend bundle or container build arguments.
 
+### Cloudflare D1 public storefront catalog
+
+Cloudflare D1 is a tenant-scoped read replica for public workspaces, categories, and products. Convex remains the source of truth and continues to own authentication, carts, favorites, reviews, orders, and other private or realtime data. The D1 migration creates the schema only; the platform-admin console queues the initial catalog backfill.
+
+1. Create a D1 database and copy its ID into `wrangler.jsonc` in place of `REPLACE_WITH_DATABASE_ID`:
+
+   ```powershell
+   npx wrangler d1 create e-commerce-luxe-storefront
+   ```
+
+2. Apply the schema to the remote database:
+
+   ```powershell
+   npx wrangler d1 migrations apply e-commerce-luxe-storefront --remote
+   ```
+
+3. Configure the Pages project secret `STOREFRONT_D1_SYNC_SECRET` with a newly generated random value. Set the same value in the Convex deployment, and set `STOREFRONT_D1_SYNC_URL` there to the deployed Pages URL ending in `/api/internal/storefront-sync`. Do not add either value to frontend environment variables or commit them.
+
+4. Build and deploy the site with Pages, then open `/platform-admin`. Use **Backfill catalog** to queue the initial sync; failed jobs can be retried from the same panel. The operation is safe to repeat.
+
+   ```powershell
+   npm run build
+   npx wrangler pages deploy dist --project-name YOUR_PAGES_PROJECT
+   ```
+
+5. For local D1 schema work, use the local migration target:
+
+   ```powershell
+   npx wrangler d1 migrations apply e-commerce-luxe-storefront --local
+   ```
+
+   `npm run dev` alone does not run Pages Functions, so public reads use the existing Convex fallback there.
+
 ## 📁 Project Structure
 
 ```text

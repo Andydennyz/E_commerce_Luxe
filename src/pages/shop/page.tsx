@@ -1,4 +1,4 @@
-import { usePaginatedQuery, useQuery, useMutation } from "convex/react";
+import { useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api.js";
 import type { Id } from "@/convex/_generated/dataModel.d.ts";
 import { useState, useMemo } from "react";
@@ -18,6 +18,10 @@ import { cn } from "@/lib/utils.ts";
 import { useDebounce } from "@/hooks/use-debounce.ts";
 import { toast } from "sonner";
 import { useWorkspace, workspacePath } from "@/components/providers/workspace.tsx";
+import {
+  useStorefrontCategories,
+  useStorefrontPaginatedProducts,
+} from "@/hooks/use-storefront-data.ts";
 
 const SIZES = ["XS", "S", "M", "L", "XL", "XXL"];
 const COLORS = [
@@ -47,7 +51,7 @@ export default function ShopPage() {
   const [seeding, setSeeding] = useState(false);
 
   const seedData = useMutation(api.seed.seedData);
-  const categories = useQuery(api.categories.list, slug ? { workspaceSlug: slug } : {});
+  const { data: categories } = useStorefrontCategories(slug);
   const categorySlug = searchParams.get("category");
   const categoryIdParam = searchParams.get("categoryId");
   const activeCategory = categories?.find((category) =>
@@ -61,8 +65,7 @@ export default function ShopPage() {
   const categoryNotFound =
     hasCategoryFilter && categories !== undefined && !activeCategory;
 
-  const { results, status, loadMore } = usePaginatedQuery(
-    api.products.list,
+  const { results, status, loadMore } = useStorefrontPaginatedProducts(
     {
       categoryId: activeCategoryId,
       featured: undefined,
@@ -71,7 +74,6 @@ export default function ShopPage() {
       search: debouncedSearch || undefined,
       workspaceSlug: slug,
     },
-    { initialNumItems: 12 },
   );
 
   const filtered = useMemo(() => {

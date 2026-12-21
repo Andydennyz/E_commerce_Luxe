@@ -445,4 +445,18 @@ export default defineSchema({
     originalId: v.string(),
     document: v.string(),
   }).index("by_backup_and_sequence", ["backupId", "sequence"]),
+
+  storefrontSyncJobs: defineTable({
+    entity: v.union(
+      v.literal("workspace"),
+      v.literal("category"),
+      v.literal("product"),
+    ),
+    entityId: v.string(),
+    operation: v.union(v.literal("upsert"), v.literal("delete")),
+    workspaceId: v.union(v.id("workspaces"), v.null()),
+    attempts: v.number(),
+    lastError: v.optional(v.string()),
+    failed: v.optional(v.boolean()),
+  }).index("by_failed", ["failed"]),
 });

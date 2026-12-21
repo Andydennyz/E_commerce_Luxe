@@ -1,10 +1,9 @@
-import { useQuery } from "convex/react";
 import { Link } from "react-router-dom";
 import { motion } from "motion/react";
 import { ArrowRight, Layers3 } from "lucide-react";
-import { api } from "@/convex/_generated/api.js";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { useWorkspace, workspacePath } from "@/components/providers/workspace.tsx";
+import { useStorefrontCategories } from "@/hooks/use-storefront-data.ts";
 
 const gradients = [
   "from-primary/50 via-primary/10 to-transparent",
@@ -15,7 +14,7 @@ const gradients = [
 
 export default function CollectionsPage() {
   const { slug } = useWorkspace();
-  const categories = useQuery(api.categories.list, slug ? { workspaceSlug: slug } : {});
+  const { data: categories } = useStorefrontCategories(slug);
 
   return (
     <main className="min-h-screen pt-28 pb-20 px-4 md:px-6">

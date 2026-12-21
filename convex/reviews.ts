@@ -1,6 +1,7 @@
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import { findWorkspaceBySlug } from "./workspaceAccess";
+import { enqueueStorefrontSync } from "./storefrontSync";
 
 export const getProductReviews = query({
   args: { productId: v.id("products"), workspaceSlug: v.optional(v.string()) },
@@ -375,6 +376,13 @@ export const addReview = mutation({
       rating: Math.round(avgRating * 10) / 10,
       reviewCount: reviewCount + 1,
     });
+    await enqueueStorefrontSync(
+      ctx,
+      "product",
+      args.productId,
+      "upsert",
+      product.workspaceId ?? null,
+    );
     return null;
   },
 });

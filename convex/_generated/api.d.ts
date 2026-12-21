@@ -26,6 +26,7 @@ import type * as products from "../products.js";
 import type * as referrals from "../referrals.js";
 import type * as reviews from "../reviews.js";
 import type * as seed from "../seed.js";
+import type * as storefrontSync from "../storefrontSync.js";
 import type * as userActivity from "../userActivity.js";
 import type * as users from "../users.js";
 import type * as wishlist from "../wishlist.js";
@@ -57,6 +58,7 @@ declare const fullApi: ApiFromModules<{
   referrals: typeof referrals;
   reviews: typeof reviews;
   seed: typeof seed;
+  storefrontSync: typeof storefrontSync;
   userActivity: typeof userActivity;
   users: typeof users;
   wishlist: typeof wishlist;

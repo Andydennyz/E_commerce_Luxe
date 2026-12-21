@@ -286,6 +286,118 @@ function WorkspaceBackupsPanel({
   );
 }
 
+function StorefrontSyncPanel() {
+  const failedJobs = useQuery(api.storefrontSync.listFailedJobs);
+  const startBackfill = useMutation(api.storefrontSync.startBackfill);
+  const retryFailedJob = useMutation(api.storefrontSync.retryFailedJob);
+  const [backfilling, setBackfilling] = useState(false);
+  const [workingId, setWorkingId] =
+    useState<Id<"storefrontSyncJobs"> | null>(null);
+
+  const runBackfill = async () => {
+    if (
+      !window.confirm(
+        "Queue an idempotent backfill of all public workspaces, categories, and products to Cloudflare D1?",
+      )
+    ) {
+      return;
+    }
+    setBackfilling(true);
+    try {
+      await startBackfill({});
+      toast.success("Storefront catalog backfill queued");
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Unable to start backfill",
+      );
+    } finally {
+      setBackfilling(false);
+    }
+  };
+
+  const retryJob = async (jobId: Id<"storefrontSyncJobs">) => {
+    setWorkingId(jobId);
+    try {
+      await retryFailedJob({ jobId });
+      toast.success("Storefront sync job requeued");
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Unable to retry sync job",
+      );
+    } finally {
+      setWorkingId(null);
+    }
+  };
+
+  return (
+    <GlassCard className="space-y-4 p-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <div className="flex items-center gap-3">
+            <DatabaseBackup className="h-5 w-5 text-primary" />
+            <h2 className="text-lg font-black uppercase tracking-widest">
+              Cloudflare storefront replica
+            </h2>
+          </div>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Queue an idempotent backfill of public catalog data or retry failed
+            sync jobs. Private and realtime data remains in Convex.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => void runBackfill()}
+          disabled={backfilling}
+          className="shrink-0 rounded-sm border border-primary/40 px-4 py-2.5 text-xs uppercase tracking-wider text-primary disabled:opacity-50"
+        >
+          {backfilling ? "Queueing..." : "Backfill catalog"}
+        </button>
+      </div>
+      <div className="border-t border-border/50 pt-4">
+        <p className="mb-3 text-xs font-bold uppercase tracking-widest">
+          Failed sync jobs
+          {failedJobs !== undefined ? ` (${failedJobs.length})` : ""}
+        </p>
+        {failedJobs === undefined ? (
+          <Skeleton className="h-10 w-full" />
+        ) : failedJobs.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            No failed storefront sync jobs.
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {failedJobs.map((job) => (
+              <div
+                key={job._id}
+                className="flex flex-col gap-2 rounded-sm border border-border/60 p-3 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold">
+                    {job.entity} · {job.entityId}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {job.attempts} attempts
+                    {job.lastError ? ` · ${job.lastError}` : ""}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void retryJob(job._id)}
+                  disabled={workingId === job._id}
+                  className="inline-flex shrink-0 items-center gap-1 self-start rounded-sm border border-primary/30 px-3 py-2 text-xs uppercase text-primary disabled:opacity-50 sm:self-auto"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  {workingId === job._id ? "Retrying..." : "Retry"}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </GlassCard>
+  );
+}
+
 function PlatformAdminConsole() {
   const isPlatformAdmin = useQuery(api.workspaces.isPlatformAdmin);
   const workspaces = useQuery(
@@ -498,6 +610,8 @@ function PlatformAdminConsole() {
         <CreateWorkspacePanel
           onCreate={(name, email) => createWorkspace({ name, email })}
         />
+
+        <StorefrontSyncPanel />
 
         <section className="space-y-4">
           <div className="flex items-center justify-between">

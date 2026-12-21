@@ -1,9 +1,8 @@
-import { usePaginatedQuery } from "convex/react";
-import { api } from "@/convex/_generated/api.js";
 import ProductCard from "@/components/product-card.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { Sparkles, Star, TrendingUp } from "lucide-react";
 import { useWorkspace } from "@/components/providers/workspace.tsx";
+import { useStorefrontPaginatedProducts } from "@/hooks/use-storefront-data.ts";
 
 const collections = {
   featured: {
@@ -34,19 +33,18 @@ export default function ProductCollectionPage({
   collection: Collection;
 }) {
   const { slug } = useWorkspace();
-  const { results, status, loadMore } = usePaginatedQuery(
-    api.products.list,
+  const { results, status, loadMore } = useStorefrontPaginatedProducts(
     {
       featured: collection === "featured" ? true : undefined,
       trending: collection === "trending" ? true : undefined,
       newArrival: collection === "newArrival" ? true : undefined,
       workspaceSlug: slug,
     },
-    { initialNumItems: 12 },
   );
   const content = collections[collection];
   const Icon = content.icon;
   const isLoading = status === "LoadingFirstPage";
+  const products = results ?? [];
 
   return (
     <div className="pt-24 pb-20 min-h-screen">
@@ -79,14 +77,14 @@ export default function ProductCollectionPage({
               </div>
             ))}
           </div>
-        ) : results.length === 0 ? (
+        ) : products.length === 0 ? (
           <div className="text-center py-16 text-muted-foreground">
             <p>Products coming soon. Check back later!</p>
           </div>
         ) : (
           <>
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 md:gap-6">
-              {results.map((product) => (
+              {products.map((product) => (
                 <ProductCard key={product._id} product={product} />
               ))}
             </div>

@@ -1,8 +1,7 @@
 import { createContext, useContext, type ReactNode } from "react";
 import { useParams } from "react-router-dom";
-import { useQuery } from "convex/react";
-import { api } from "@/convex/_generated/api.js";
 import type { Id } from "@/convex/_generated/dataModel.d.ts";
+import { useStorefrontWorkspace } from "@/hooks/use-storefront-data.ts";
 
 interface WorkspaceContextValue {
   slug?: string;
@@ -21,10 +20,7 @@ const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const { workspaceSlug } = useParams();
   const slug = workspaceSlug || undefined;
-  const workspace = useQuery(
-    api.workspaces.getBySlug,
-    slug ? { slug } : "skip",
-  );
+  const { workspace } = useStorefrontWorkspace(slug);
 
   return (
     <WorkspaceContext.Provider

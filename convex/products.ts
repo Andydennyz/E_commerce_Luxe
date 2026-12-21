@@ -4,6 +4,7 @@ import { paginationOptsValidator } from "convex/server";
 import { isAuthorizedAdminUser } from "./adminAccess";
 import schema from "./schema";
 import { findWorkspaceBySlug, requireWorkspaceStaff } from "./workspaceAccess";
+import { enqueueStorefrontSync } from "./storefrontSync";
 
 export const list = query({
   args: {
@@ -281,12 +282,20 @@ export const create = mutation({
       if (category?.workspaceId !== workspace._id) {
         throw new Error("Category does not belong to this workspace");
       }
-      return await ctx.db.insert("products", {
+      const productId = await ctx.db.insert("products", {
         ...fields,
         workspaceId: workspace._id,
         rating: 0,
         reviewCount: 0,
       });
+      await enqueueStorefrontSync(
+        ctx,
+        "product",
+        productId,
+        "upsert",
+        workspace._id,
+      );
+      return productId;
     }
     const user = await ctx.db
       .query("users")
@@ -298,7 +307,13 @@ export const create = mutation({
     if (category?.workspaceId !== undefined) {
       throw new Error("Category does not belong to PD STORES");
     }
-    return await ctx.db.insert("products", { ...fields, rating: 0, reviewCount: 0 });
+    const productId = await ctx.db.insert("products", {
+      ...fields,
+      rating: 0,
+      reviewCount: 0,
+    });
+    await enqueueStorefrontSync(ctx, "product", productId, "upsert", null);
+    return productId;
   },
 });
 
@@ -334,6 +349,7 @@ export const update = mutation({
       }
       const { id, workspaceSlug: _workspaceSlug, ...fields } = args;
       await ctx.db.patch(id, fields);
+      await enqueueStorefrontSync(ctx, "product", id, "upsert", workspace._id);
       return;
     }
     const user = await ctx.db
@@ -353,6 +369,7 @@ export const update = mutation({
     }
     const { id, ...fields } = args;
     await ctx.db.patch(id, fields);
+    await enqueueStorefrontSync(ctx, "product", id, "upsert", null);
   },
 });
 
@@ -368,6 +385,13 @@ export const remove = mutation({
         throw new Error("Product does not belong to this workspace");
       }
       await ctx.db.delete(args.id);
+      await enqueueStorefrontSync(
+        ctx,
+        "product",
+        args.id,
+        "delete",
+        workspace._id,
+      );
       return;
     }
     const user = await ctx.db
@@ -380,6 +404,7 @@ export const remove = mutation({
       throw new Error("Product does not belong to PD STORES");
     }
     await ctx.db.delete(args.id);
+    await enqueueStorefrontSync(ctx, "product", args.id, "delete", null);
   },
 });
 

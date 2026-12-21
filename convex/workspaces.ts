@@ -7,6 +7,7 @@ import {
   requireWorkspaceAdmin,
   requireWorkspaceAdminQuery,
 } from "./workspaceAccess";
+import { enqueueStorefrontSync } from "./storefrontSync";
 
 const workspaceStatus = v.union(
   v.literal("pending"),
@@ -202,16 +203,31 @@ export const ensureDefault = mutation({
           status: "active",
           isDefault: true,
         });
+        await enqueueStorefrontSync(
+          ctx,
+          "workspace",
+          existing._id,
+          "upsert",
+          existing._id,
+        );
       }
       return existing._id;
     }
 
-    return await ctx.db.insert("workspaces", {
+    const workspaceId = await ctx.db.insert("workspaces", {
       name: "PD STORES",
       slug: "pd-stores",
       status: "active",
       isDefault: true,
     });
+    await enqueueStorefrontSync(
+      ctx,
+      "workspace",
+      workspaceId,
+      "upsert",
+      workspaceId,
+    );
+    return workspaceId;
   },
 });
 
@@ -252,6 +268,13 @@ export const requestWorkspace = mutation({
         ? { ownerEmail: identity.email.trim().toLowerCase() }
         : {}),
     });
+    await enqueueStorefrontSync(
+        ctx,
+        "workspace",
+        workspaceId,
+        "upsert",
+        workspaceId,
+    );
     await recordWorkspaceEvent(
       ctx,
       workspaceId,
@@ -320,6 +343,13 @@ export const createWorkspaceForEmail = mutation({
       trialEndsAt: now + 14 * 24 * 60 * 60 * 1000,
       billingMode: "trial",
     });
+    await enqueueStorefrontSync(
+      ctx,
+      "workspace",
+      workspaceId,
+      "upsert",
+      workspaceId,
+    );
     const workspace = await ctx.db.get(workspaceId);
     if (!workspace) throw new Error("Workspace creation failed");
     if (existingUser) {
@@ -453,6 +483,13 @@ export const reviewRequest = mutation({
           }
         : {}),
     });
+    await enqueueStorefrontSync(
+      ctx,
+      "workspace",
+      workspace._id,
+      "upsert",
+      workspace._id,
+    );
 
     if (args.decision === "approve") {
       await ensureWorkspaceOwnerMembership(ctx, workspace);
@@ -561,6 +598,13 @@ export const setWorkspaceStatus = mutation({
             suspensionReason: "manual" as const,
           }),
     });
+    await enqueueStorefrontSync(
+      ctx,
+      "workspace",
+      workspace._id,
+      "upsert",
+      workspace._id,
+    );
     if (args.status === "active") {
       await ensureWorkspaceOwnerMembership(ctx, workspace);
     }
@@ -606,6 +650,13 @@ export const extendTrial = mutation({
       archivedFromStatus: undefined,
       reviewedAt: now,
     });
+    await enqueueStorefrontSync(
+      ctx,
+      "workspace",
+      workspace._id,
+      "upsert",
+      workspace._id,
+    );
     await ensureWorkspaceOwnerMembership(ctx, workspace);
     await recordWorkspaceEvent(
       ctx,
@@ -639,6 +690,13 @@ export const reactivateWorkspace = mutation({
       reactivatedAt: now,
       reviewedAt: now,
     });
+    await enqueueStorefrontSync(
+      ctx,
+      "workspace",
+      workspace._id,
+      "upsert",
+      workspace._id,
+    );
     await ensureWorkspaceOwnerMembership(ctx, workspace);
     await recordWorkspaceEvent(
       ctx,
@@ -669,15 +727,22 @@ export const expireTrials = internalMutation({
             workspace.trialEndsAt <= now &&
             workspace.trialExpiredAt === undefined,
         )
-        .map((workspace) =>
-          ctx.db.patch(workspace._id, {
+        .map(async (workspace) => {
+          await ctx.db.patch(workspace._id, {
             status: "archived",
             archivedFromStatus: "active",
             trialExpiredAt: now,
             suspensionReason: "trial_expired",
             reviewedAt: now,
-          }),
-        ),
+          });
+          await enqueueStorefrontSync(
+            ctx,
+            "workspace",
+            workspace._id,
+            "upsert",
+            workspace._id,
+          );
+        }),
     );
     return null;
   },
@@ -701,6 +766,13 @@ export const archiveWorkspace = mutation({
       archivedFromStatus: workspace.status,
       reviewedAt: Date.now(),
     });
+    await enqueueStorefrontSync(
+      ctx,
+      "workspace",
+      workspace._id,
+      "upsert",
+      workspace._id,
+    );
     await recordWorkspaceEvent(
       ctx,
       workspace._id,
@@ -730,6 +802,13 @@ export const restoreWorkspace = mutation({
       archivedFromStatus: undefined,
       reviewedAt: Date.now(),
     });
+    await enqueueStorefrontSync(
+      ctx,
+      "workspace",
+      workspace._id,
+      "upsert",
+      workspace._id,
+    );
     if (status === "active") await ensureWorkspaceOwnerMembership(ctx, workspace);
     await recordWorkspaceEvent(
       ctx,
@@ -762,6 +841,13 @@ export const deleteWorkspaceAndBackup = mutation({
       ownerEmail: workspace.ownerEmail ?? null,
       deletedAt: Date.now(),
     });
+    await enqueueStorefrontSync(
+      ctx,
+      "workspace",
+      workspace._id,
+      "delete",
+      workspace._id,
+    );
     let sequence = 0;
     await ctx.db.insert("workspaceBackupItems", {
       backupId,
@@ -779,6 +865,15 @@ export const deleteWorkspaceAndBackup = mutation({
           q.eq("workspaceId", workspace._id),
         );
       for await (const document of documents) {
+        if (tableName === "categories" || tableName === "products") {
+          await enqueueStorefrontSync(
+            ctx,
+            tableName === "categories" ? "category" : "product",
+            document._id,
+            "delete",
+            workspace._id,
+          );
+        }
         await ctx.db.insert("workspaceBackupItems", {
           backupId,
           sequence,
@@ -879,6 +974,13 @@ export const restoreWorkspaceFromBackup = mutation({
       reviewedAt: now,
       billingMode: "manual",
     });
+    await enqueueStorefrontSync(
+      ctx,
+      "workspace",
+      workspaceId,
+      "upsert",
+      workspaceId,
+    );
     const workspace = await ctx.db.get(workspaceId);
     if (!workspace) throw new Error("Workspace restore failed");
 
@@ -916,6 +1018,15 @@ export const restoreWorkspaceFromBackup = mutation({
         document as never,
       );
       idMap.set(item.originalId, newId);
+      if (item.tableName === "categories" || item.tableName === "products") {
+        await enqueueStorefrontSync(
+          ctx,
+          item.tableName === "categories" ? "category" : "product",
+          newId,
+          "upsert",
+          workspaceId,
+        );
+      }
     }
 
     if (existingOwner) {
@@ -985,6 +1096,13 @@ export const renameWorkspace = mutation({
     }
     if (name === workspace.name) return null;
     await ctx.db.patch(workspace._id, { name });
+    await enqueueStorefrontSync(
+      ctx,
+      "workspace",
+      workspace._id,
+      "upsert",
+      workspace._id,
+    );
     await recordWorkspaceEvent(
       ctx,
       workspace._id,

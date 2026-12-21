@@ -18,16 +18,24 @@ import { useGuestCart } from "@/components/providers/guest-cart.tsx";
 import { useRequireAuth } from "@/hooks/use-require-auth.ts";
 import { SignInButton } from "@/components/ui/signin.tsx";
 import { useWorkspace, workspacePath } from "@/components/providers/workspace.tsx";
+import {
+  useStorefrontProduct,
+  useStorefrontRelatedProducts,
+} from "@/hooks/use-storefront-data.ts";
 
 export default function ProductPage() {
   const { slug } = useParams<{ slug: string }>();
   const { slug: workspaceSlug } = useWorkspace();
   const workspaceArgs = workspaceSlug ? { workspaceSlug } : {};
-  const product = useQuery(api.products.getBySlug, { slug: slug ?? "", ...workspaceArgs });
+  const { product } = useStorefrontProduct(slug ?? "", workspaceSlug);
   const reviews = useQuery(api.reviews.getProductReviews, product ? { productId: product._id, ...workspaceArgs } : "skip");
   const userReview = useQuery(api.reviews.getUserReview, product ? { productId: product._id, ...workspaceArgs } : "skip");
   const canReview = useQuery(api.reviews.canReview, product ? { productId: product._id, ...workspaceArgs } : "skip");
-  const related = useQuery(api.products.getRelated, product ? { categoryId: product.categoryId, excludeId: product._id, ...workspaceArgs } : "skip");
+  const { products: related } = useStorefrontRelatedProducts(
+    product?.categoryId,
+    product?._id,
+    workspaceSlug,
+  );
   const isWishlisted = useQuery(api.wishlist.isInWishlist, product ? { productId: product._id, ...workspaceArgs } : "skip");
 
   const { addItem } = useGuestCart();

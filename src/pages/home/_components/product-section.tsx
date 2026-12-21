@@ -1,13 +1,16 @@
-import { useQuery } from "convex/react";
-import { api } from "@/convex/_generated/api.js";
-import type { Doc } from "@/convex/_generated/dataModel.d.ts";
 import { motion } from "motion/react";
+import type { Doc } from "@/convex/_generated/dataModel.d.ts";
 import { useInView } from "react-intersection-observer";
 import { Link } from "react-router-dom";
 import ProductCard from "@/components/product-card.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { ArrowRight, Flame } from "lucide-react";
 import { useWorkspace, workspacePath } from "@/components/providers/workspace.tsx";
+import {
+  useStorefrontFeaturedProducts,
+  useStorefrontNewArrivals,
+  useStorefrontTrendingProducts,
+} from "@/hooks/use-storefront-data.ts";
 
 interface ProductSectionProps {
   title: string;
@@ -20,24 +23,32 @@ interface ProductSectionProps {
 // Sub-components for each query type so hooks are called unconditionally
 function FeaturedProducts({ inView }: { inView: boolean }) {
   const { slug } = useWorkspace();
-  const products = useQuery(api.products.getFeatured, slug ? { workspaceSlug: slug } : {});
-  return <ProductGrid products={products} inView={inView} />;
+  const { products, isLoading } = useStorefrontFeaturedProducts(slug);
+  return <ProductGrid products={products} isLoading={isLoading} inView={inView} />;
 }
 
 function TrendingProducts({ inView }: { inView: boolean }) {
   const { slug } = useWorkspace();
-  const products = useQuery(api.products.getTrending, slug ? { workspaceSlug: slug } : {});
-  return <ProductGrid products={products} inView={inView} />;
+  const { products, isLoading } = useStorefrontTrendingProducts(slug);
+  return <ProductGrid products={products} isLoading={isLoading} inView={inView} />;
 }
 
 function NewArrivalsProducts({ inView }: { inView: boolean }) {
   const { slug } = useWorkspace();
-  const products = useQuery(api.products.getNewArrivals, slug ? { workspaceSlug: slug } : {});
-  return <ProductGrid products={products} inView={inView} />;
+  const { products, isLoading } = useStorefrontNewArrivals(slug);
+  return <ProductGrid products={products} isLoading={isLoading} inView={inView} />;
 }
 
-function ProductGrid({ products, inView }: { products: Doc<"products">[] | undefined; inView: boolean }) {
-  if (!products) {
+function ProductGrid({
+  products,
+  isLoading,
+  inView,
+}: {
+  products: Doc<"products">[] | undefined;
+  isLoading: boolean;
+  inView: boolean;
+}) {
+  if (isLoading || !products) {
     return (
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 md:gap-6">
         {Array.from({ length: 4 }).map((_, i) => (

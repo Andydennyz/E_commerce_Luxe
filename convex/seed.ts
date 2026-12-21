@@ -4,6 +4,7 @@ import type { Id } from "./_generated/dataModel";
 import { v } from "convex/values";
 import { isAuthorizedAdminUser } from "./adminAccess";
 import { requireWorkspaceAdmin } from "./workspaceAccess";
+import { enqueueStorefrontSync } from "./storefrontSync";
 
 const SAMPLE_IMAGES = {
   jackets: [
@@ -47,6 +48,13 @@ async function runSeed(ctx: MutationCtx, workspaceId?: Id<"workspaces">) {
     image: SAMPLE_IMAGES.jackets[0],
     featured: true,
   });
+  await enqueueStorefrontSync(
+    ctx,
+    "category",
+    jacketsCatId,
+    "upsert",
+    workspaceId ?? null,
+  );
   const dressesCatId = await ctx.db.insert("categories", {
     ...(workspaceId ? { workspaceId } : {}),
     name: "Dresses",
@@ -55,6 +63,13 @@ async function runSeed(ctx: MutationCtx, workspaceId?: Id<"workspaces">) {
     image: SAMPLE_IMAGES.dresses[0],
     featured: true,
   });
+  await enqueueStorefrontSync(
+    ctx,
+    "category",
+    dressesCatId,
+    "upsert",
+    workspaceId ?? null,
+  );
   const streetwearCatId = await ctx.db.insert("categories", {
     ...(workspaceId ? { workspaceId } : {}),
     name: "Streetwear",
@@ -63,6 +78,13 @@ async function runSeed(ctx: MutationCtx, workspaceId?: Id<"workspaces">) {
     image: SAMPLE_IMAGES.streetwear[0],
     featured: true,
   });
+  await enqueueStorefrontSync(
+    ctx,
+    "category",
+    streetwearCatId,
+    "upsert",
+    workspaceId ?? null,
+  );
   const accessoriesCatId = await ctx.db.insert("categories", {
     ...(workspaceId ? { workspaceId } : {}),
     name: "Accessories",
@@ -71,6 +93,13 @@ async function runSeed(ctx: MutationCtx, workspaceId?: Id<"workspaces">) {
     image: SAMPLE_IMAGES.accessories[0],
     featured: true,
   });
+  await enqueueStorefrontSync(
+    ctx,
+    "category",
+    accessoriesCatId,
+    "upsert",
+    workspaceId ?? null,
+  );
 
   const products = [
     // Jackets
@@ -274,10 +303,17 @@ async function runSeed(ctx: MutationCtx, workspaceId?: Id<"workspaces">) {
   ];
 
   for (const product of products) {
-    await ctx.db.insert("products", {
+    const productId = await ctx.db.insert("products", {
       ...(workspaceId ? { workspaceId } : {}),
       ...product,
     });
+    await enqueueStorefrontSync(
+      ctx,
+      "product",
+      productId,
+      "upsert",
+      workspaceId ?? null,
+    );
   }
 
   return { message: "Seeded successfully", count: products.length };
@@ -313,7 +349,16 @@ export const forceSeedData = mutation({
         .withIndex("by_workspace", (q) => q.eq("workspaceId", undefined))
         .take(100);
       if (products.length === 0) break;
-      for (const product of products) await ctx.db.delete(product._id);
+      for (const product of products) {
+        await ctx.db.delete(product._id);
+        await enqueueStorefrontSync(
+          ctx,
+          "product",
+          product._id,
+          "delete",
+          null,
+        );
+      }
     }
     while (true) {
       const categories = await ctx.db
@@ -321,7 +366,16 @@ export const forceSeedData = mutation({
         .withIndex("by_workspace", (q) => q.eq("workspaceId", undefined))
         .take(100);
       if (categories.length === 0) break;
-      for (const category of categories) await ctx.db.delete(category._id);
+      for (const category of categories) {
+        await ctx.db.delete(category._id);
+        await enqueueStorefrontSync(
+          ctx,
+          "category",
+          category._id,
+          "delete",
+          null,
+        );
+      }
     }
     return await runSeed(ctx);
   },

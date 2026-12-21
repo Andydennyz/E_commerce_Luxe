@@ -2,6 +2,7 @@ import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import { isAuthorizedAdminUser } from "./adminAccess";
 import { findWorkspaceBySlug, requireWorkspaceStaff } from "./workspaceAccess";
+import { enqueueStorefrontSync } from "./storefrontSync";
 
 export const list = query({
   args: { workspaceSlug: v.optional(v.string()) },
@@ -81,6 +82,13 @@ export const update = mutation({
         ...(description !== undefined ? { description: description || undefined } : {}),
         ...(images !== undefined ? { images, image: images[0] || undefined } : {}),
       });
+      await enqueueStorefrontSync(
+        ctx,
+        "category",
+        id,
+        "upsert",
+        workspace._id,
+      );
       return null;
     }
     const user = await ctx.db
@@ -116,6 +124,7 @@ export const update = mutation({
         ? { images, image: images[0] || undefined }
         : {}),
     });
+    await enqueueStorefrontSync(ctx, "category", id, "upsert", null);
     return null;
   },
 });
@@ -132,6 +141,13 @@ export const remove = mutation({
         throw new Error("Category does not belong to this workspace");
       }
       await ctx.db.delete(args.id);
+      await enqueueStorefrontSync(
+        ctx,
+        "category",
+        args.id,
+        "delete",
+        workspace._id,
+      );
       return;
     }
     const user = await ctx.db
@@ -147,6 +163,7 @@ export const remove = mutation({
       throw new Error("Category does not belong to PD STORES");
     }
     await ctx.db.delete(args.id);
+    await enqueueStorefrontSync(ctx, "category", args.id, "delete", null);
   },
 });
 
@@ -174,11 +191,19 @@ export const create = mutation({
         .first();
       if (duplicate) throw new Error("A category with this slug already exists");
       const { workspaceSlug: _workspaceSlug, ...fields } = args;
-      return await ctx.db.insert("categories", {
+      const categoryId = await ctx.db.insert("categories", {
         ...fields,
         workspaceId: workspace._id,
         image: args.images?.[0] || args.image,
       });
+      await enqueueStorefrontSync(
+        ctx,
+        "category",
+        categoryId,
+        "upsert",
+        workspace._id,
+      );
+      return categoryId;
     }
     const user = await ctx.db
       .query("users")
@@ -198,9 +223,11 @@ export const create = mutation({
       throw new Error("A category with this slug already exists");
     }
     const { workspaceSlug: _workspaceSlug, ...fields } = args;
-    return await ctx.db.insert("categories", {
+    const categoryId = await ctx.db.insert("categories", {
       ...fields,
       image: args.images?.[0] || args.image,
     });
+    await enqueueStorefrontSync(ctx, "category", categoryId, "upsert", null);
+    return categoryId;
   },
 });
