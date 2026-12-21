@@ -12,13 +12,882 @@ E-Commerce Luxe is a full-stack shopping application designed to deliver a smoot
   <img src="https://img.shields.io/badge/Convex-Backend-EE342F?style=for-the-badge" alt="Convex" />
 </p>
 
-## 🌐 Live Demo
+
+<div align="center">
+
+# ✨ E-COMMERCE LUXE
+
+### THE NEXT GENERATION OF MULTI-TENANT COMMERCE
+
+**A modern, scalable, multi-workspace e-commerce platform powered by React, Convex, Cloudflare Pages and D1.**
+
+Built for intelligent storefront management, seamless shopping experiences, secure transactions, and scalable commerce infrastructure.
+
+<br/>
+
+[![React](https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Vite](https://img.shields.io/badge/Vite-7-646CFF?style=for-the-badge&logo=vite&logoColor=white)](https://vite.dev/)
+[![Convex](https://img.shields.io/badge/Convex-Backend-EE342F?style=for-the-badge)](https://convex.dev/)
+[![Cloudflare](https://img.shields.io/badge/Cloudflare-Pages-F38020?style=for-the-badge&logo=cloudflare&logoColor=white)](https://pages.cloudflare.com/)
+[![D1](https://img.shields.io/badge/Cloudflare-D1-F38020?style=for-the-badge&logo=cloudflare&logoColor=white)](https://developers.cloudflare.com/d1/)
+[![Docker](https://img.shields.io/badge/Docker-Containerized-2496ED?style=for-the-badge&logo=docker&logoColor=white)](https://www.docker.com/)
+
+<br/>
+
+### 🌐 [LIVE APPLICATION](https://e-commerce-luxe.pages.dev/)
+
+### 📦 [SOURCE CODE](https://github.com/Andydennyz/E_commerce_Luxe)
+
+</div>
+
+---
+
+# 🖥️ PROJECT OVERVIEW
+
+E-Commerce Luxe is a full-stack commerce platform designed to support multiple independent storefronts through a centralized platform.
+
+The architecture combines a modern React frontend, Convex as the authoritative application backend, and Cloudflare D1 as a tenant-scoped public catalog read replica.
+
+Each storefront operates within its own workspace, with dedicated administration, product catalogs, categories, staff management, and storefront configuration.
+
+The platform combines:
+
+- Multi-tenant storefront architecture.
+- Centralized platform administration.
+- Independent workspace administration.
+- Real-time application data through Convex.
+- Asynchronous public catalog replication.
+- Secure authentication and authorization.
+- Integrated payment infrastructure.
+- Cloudflare serverless deployment.
+- Docker-based production packaging.
+
+---
+
+# 🏗️ SYSTEM ARCHITECTURE
+
+## 01. High-Level Architecture
+
+The application separates presentation, authentication, authoritative data management, public catalog delivery, and payment processing.
+
+```mermaid
+flowchart TB
+
+    CUSTOMER["🛍️ Customers"]
+    ADMIN["👨‍💻 Store Administrators"]
+    PLATFORM["⚙️ Platform Administrators"]
+
+    subgraph FRONTEND["FRONTEND LAYER"]
+        REACT["React 19 + TypeScript"]
+        VITE["Vite Application"]
+        UI["Storefront & Admin Interfaces"]
+    end
+
+    subgraph EDGE["CLOUDFLARE EDGE"]
+        PAGES["Cloudflare Pages"]
+        FUNCTIONS["Pages Functions"]
+        D1["Cloudflare D1"]
+    end
+
+    subgraph BACKEND["AUTHORITATIVE BACKEND"]
+        CONVEX["Convex Backend"]
+        AUTH["Authentication & Authorization"]
+        DATA["Application Database"]
+        STORAGE["Convex Storage"]
+        SYNC["Replication & Outbox Jobs"]
+    end
+
+    subgraph PAYMENTS["PAYMENT INFRASTRUCTURE"]
+        MPESA["M-Pesa"]
+        PAYSTACK["Paystack"]
+        STRIPE["Stripe"]
+    end
+
+    CUSTOMER --> REACT
+    ADMIN --> REACT
+    PLATFORM --> REACT
+
+    REACT --> VITE
+    VITE --> UI
+    UI --> PAGES
+
+    UI --> CONVEX
+    UI --> FUNCTIONS
+
+    FUNCTIONS --> D1
+
+    CONVEX --> AUTH
+    CONVEX --> DATA
+    CONVEX --> STORAGE
+    CONVEX --> SYNC
+
+    SYNC --> FUNCTIONS
+    FUNCTIONS --> D1
+
+    CONVEX --> MPESA
+    CONVEX --> PAYSTACK
+    CONVEX --> STRIPE
+```
+
+### Architecture principles
+
+| Component | Responsibility |
+|:---|:---|
+| React | User interface and application experience |
+| TypeScript | Type safety |
+| Vite | Development and production bundling |
+| Convex | Authoritative database and backend |
+| Hercules / OIDC | Authentication |
+| Cloudflare Pages | Frontend hosting |
+| Pages Functions | Server-side API and D1 access |
+| Cloudflare D1 | Public catalog read replica |
+| Convex Storage | Product and media storage |
+| Docker | Containerized deployment |
+| Nginx | Production frontend serving |
+
+---
+
+# 🗄️ 02. DISTRIBUTED DATABASE ARCHITECTURE
+
+One of the most important architectural components of E-Commerce Luxe is its dual-database design.
+
+Instead of making every public storefront request depend on the primary application database, the platform uses a specialized read architecture.
+
+### Database responsibility separation
+
+| Convex — Primary Database | Cloudflare D1 — Read Replica |
+|:---|:---|
+| Authentication-related data | Public workspace details |
+| User information | Public categories |
+| Shopping carts | Product listings |
+| Favorites / wishlist | Product prices |
+| Full reviews | Public product summaries |
+| Orders | Public catalog metadata |
+| Payment records | Storefront read queries |
+| Private application data | Tenant-scoped catalog data |
+
+**Convex remains the single source of truth.**
+
+D1 is not an independent database for application writes. It is a rebuildable, one-way replica.
+
+## Database synchronization flow
+
+```mermaid
+flowchart TD
+
+    A["Admin Creates / Updates Product"]
+    B["Convex Mutation"]
+    C["Convex Primary Database"]
+    D["Synchronization Outbox"]
+    E["Background Sync Job"]
+    F["Cloudflare Pages Function"]
+    G["Cloudflare D1"]
+    H["Public Storefront API"]
+    I["React Storefront"]
+
+    A --> B
+    B --> C
+    C --> D
+    D --> E
+    E --> F
+    F --> G
+    G --> H
+    H --> I
+
+    F -. "Failure / Retry" .-> E
+```
+
+### Synchronization capabilities
+
+- Convex-first writes.
+- Asynchronous replication.
+- Idempotent synchronization.
+- Bounded retry attempts.
+- Failed-job tracking.
+- Authorized administrative retries.
+- Paginated initial backfill.
+- Safe repeatable backfills.
+- Product, category, and workspace synchronization.
+- Deletion propagation.
+
+### Intelligent storefront fallback
+
+The frontend attempts to retrieve public catalog information from Cloudflare Pages Functions.
+
+If the D1 API fails or returns invalid data, the application falls back to Convex.
+
+```mermaid
+flowchart TD
+
+    START["Customer Opens Storefront"]
+    REQUEST["Request Public Catalog"]
+    D1["Cloudflare Pages API"]
+    VALID{"Valid API Response?"}
+    DATA["Render D1 Catalog"]
+    CONVEX["Fetch from Convex"]
+    FALLBACK["Render Convex Catalog"]
+
+    START --> REQUEST
+    REQUEST --> D1
+    D1 --> VALID
+
+    VALID -->|YES| DATA
+    VALID -->|NO| CONVEX
+
+    CONVEX --> FALLBACK
+```
+
+An important distinction: a valid empty catalog is treated as a successful response, not an API failure.
+
+### Data ownership
+
+```text
+                    CONVEX
+               AUTHORITATIVE DATA
+                       |
+                       |
+                ONE-WAY SYNC
+                       |
+                       ▼
+                CLOUDFLARE D1
+                PUBLIC CATALOG
+                       |
+                       ▼
+                 STOREFRONT API
+                       |
+                       ▼
+                 REACT FRONTEND
+```
+
+**Important:** Replication is one-way. D1 is not a backup, and direct D1 modifications must never become a source of truth.
+
+Product image binaries remain in Convex Storage. D1 stores image URLs or references only.
+
+---
+
+# 🏬 03. MULTI-TENANT WORKSPACE ARCHITECTURE
+
+E-Commerce Luxe supports multiple independent storefronts operating under one centralized platform.
+
+Each approved workspace receives its own storefront identity and administration environment.
+
+### Workspace architecture
+
+```mermaid
+flowchart TB
+
+    PLATFORM["E-COMMERCE LUXE PLATFORM"]
+
+    PLATFORM --> DEFAULT["PD STORES<br/>Default Storefront"]
+    PLATFORM --> W1["WORKSPACE A"]
+    PLATFORM --> W2["WORKSPACE B"]
+    PLATFORM --> W3["WORKSPACE C"]
+
+    W1 --> A1["Products & Categories"]
+    W1 --> A2["Workspace Admin"]
+    W1 --> A3["Staff Management"]
+
+    W2 --> B1["Products & Categories"]
+    W2 --> B2["Workspace Admin"]
+    W2 --> B3["Staff Management"]
+
+    W3 --> C1["Products & Categories"]
+    W3 --> C2["Workspace Admin"]
+    W3 --> C3["Staff Management"]
+```
+
+### Workspace capabilities
+
+| Feature | Description |
+|:---|:---|
+| Workspace requests | Users can request their own storefront |
+| Approval workflow | Platform administrators review requests |
+| Independent storefronts | Each workspace has its own storefront |
+| Workspace administration | Dedicated admin panel |
+| Team management | Invite and manage staff |
+| Workspace isolation | Tenant-scoped application data |
+| Workspace suspension | Administrators can suspend storefronts |
+| Archiving | Preserve workspace data while archiving |
+| Restoration | Restore archived workspaces |
+| Ownership transfer | Transfer ownership to existing team members |
+| Audit history | Track important workspace management actions |
+
+### Storefront routing
+
+```text
+/
+│
+├── /admin
+│
+├── /workspaces
+│
+├── /platform-admin
+│
+├── /store/:workspaceSlug
+│   │
+│   └── /admin
+│
+└── /workspace-invite/:token
+```
+
+Each workspace operates independently while sharing the underlying platform infrastructure.
+
+---
+
+# 🛍️ 04. STOREFRONT FEATURES
+
+The customer-facing shopping experience is built around a modern and responsive storefront.
+
+| Feature | Functionality |
+|:---|:---|
+| Product catalog | Browse available products |
+| Product categories | Organized product discovery |
+| Product details | Detailed product information |
+| Product images | Multiple product images |
+| Product variants | Sizes and colors |
+| Featured products | Highlight selected products |
+| Trending products | Showcase trending products |
+| New arrivals | Display recently added products |
+| Product search | Search product listings |
+| Related products | Discover similar products |
+| Shopping cart | Add and manage cart items |
+| Wishlist | Save favorite products |
+| Reviews | Customer product reviews |
+| Coupons | Discount management |
+| Referrals | Referral functionality |
+| Newsletter | Subscription management |
+
+---
+
+# 💳 05. PAYMENT INFRASTRUCTURE
+
+The platform includes payment integration code for multiple payment providers.
+
+```mermaid
+flowchart TD
+
+    CUSTOMER["Customer Checkout"]
+    ORDER["Convex Order Creation"]
+    PAYMENT["Payment Processing"]
+
+    CUSTOMER --> ORDER
+    ORDER --> PAYMENT
+
+    PAYMENT --> MPESA["M-Pesa"]
+    PAYMENT --> PAYSTACK["Paystack"]
+    PAYMENT --> STRIPE["Stripe"]
+    PAYMENT --> COD["Cash on Delivery"]
+
+    MPESA --> STATUS["Payment Status"]
+    PAYSTACK --> STATUS
+    STRIPE --> STATUS
+    COD --> STATUS
+
+    STATUS --> DATABASE["Convex Order Records"]
+```
+
+### Supported payment methods
+
+| Provider | Payment Method |
+|:---|:---|
+| M-Pesa | Mobile money |
+| Paystack | Online payment |
+| Stripe | Card and online payments |
+| Cash on Delivery | Offline payment |
+
+Payment credentials belong in backend-only environment configuration, never in frontend variables.
+
+---
+
+# 🔐 06. AUTHENTICATION & SECURITY
+
+Authentication and application authorization are handled independently from the public catalog read layer.
+
+### Security architecture
+
+- Hercules-powered OpenID Connect authentication.
+- Protected administrative routes.
+- Workspace membership and role validation.
+- Platform administration permissions.
+- Email-bound workspace invitations.
+- Tenant-scoped database operations.
+- Server-side D1 access through Pages Functions.
+- Protected internal synchronization endpoint.
+- Environment-based secret management.
+- Validated public API responses.
+
+### Tenant isolation
+
+Every public catalog database operation must be scoped to an explicit tenant key.
+
+The default storefront uses its own distinct tenant key.
+
+```text
+TENANT A ──► TENANT A CATALOG
+TENANT B ──► TENANT B CATALOG
+TENANT C ──► TENANT C CATALOG
+DEFAULT ───► DEFAULT CATALOG
+```
+
+No storefront should be able to retrieve another tenant's catalog through the public API.
+
+### Database security principle
+
+```text
+BROWSER
+   |
+   ▼
+PAGES FUNCTIONS
+   |
+   ▼
+SERVER-SIDE D1 BINDING
+   |
+   ▼
+CLOUDFLARE D1
+```
+
+The browser never connects directly to D1 or receives database credentials.
+
+---
+
+# ⚡ 07. PERFORMANCE & RESILIENCE
+
+The platform uses several architectural techniques to improve responsiveness and reliability.
+
+| Technique | Purpose |
+|:---|:---|
+| D1 read replica | Accelerate public catalog reads |
+| React Query | Cache and manage asynchronous requests |
+| Pagination | Limit catalog response sizes |
+| Convex fallback | Preserve catalog availability during D1 failures |
+| Asynchronous synchronization | Keep public catalog replication outside the customer request path |
+| Idempotent jobs | Prevent duplicate synchronization effects |
+| Bounded retries | Control repeated synchronization failures |
+| Tenant indexing | Support scoped database queries |
+
+### Failure behavior
+
+| Failure | Expected behavior |
+|:---|:---|
+| D1 unavailable | Public catalog falls back to Convex |
+| Invalid D1 response | Frontend falls back to Convex |
+| Convex unavailable | Existing D1 public catalog reads may continue |
+| Synchronization failure | Job is tracked and retried |
+| Failed synchronization | Authorized administrator can retry |
+| D1 data loss | Rebuild D1 through Convex backfill |
+
+Convex remains necessary for authentication, application writes, and private or realtime operations.
+
+**D1 is a read replica, not an authoritative backup.**
+
+---
+
+# 🧰 08. TECHNOLOGY STACK
+
+<div align="center">
+
+| Layer | Technology |
+|:---|:---|
+| Frontend | React 19 |
+| Language | TypeScript |
+| Bundler | Vite 7 |
+| UI Components | Radix UI |
+| Styling | Tailwind CSS 4 |
+| Animations | Motion |
+| Routing | React Router |
+| Data Fetching | TanStack React Query |
+| Authentication | Hercules / OIDC |
+| Backend | Convex |
+| Primary Database | Convex Database |
+| Read Replica | Cloudflare D1 |
+| Serverless API | Cloudflare Pages Functions |
+| Media Storage | Convex Storage |
+| Payments | M-Pesa, Paystack, Stripe |
+| Containerization | Docker |
+| Web Server | Nginx |
+| Deployment | Cloudflare Pages |
+| Version Control | Git & GitHub |
+
+</div>
+
+---
+
+# 📂 09. PROJECT STRUCTURE
+
+```text
+E_commerce_Luxe/
+│
+├── convex/
+│   ├── schema.ts
+│   ├── products.ts
+│   ├── categories.ts
+│   ├── workspaces.ts
+│   ├── workspaceAccess.ts
+│   ├── adminAccess.ts
+│   ├── storefrontSync.ts
+│   │
+│   └── _generated/
+│
+├── functions/
+│   ├── _shared/
+│   │   └── d1.ts
+│   │
+│   └── api/
+│       ├── storefront/
+│       │   ├── products/
+│       │   ├── categories/
+│       │   └── ...
+│       │
+│       └── internal/
+│           └── storefront-sync.ts
+│
+├── migrations/
+│   └── D1 database migrations
+│
+├── src/
+│   ├── components/
+│   ├── hooks/
+│   │   └── use-storefront-data.ts
+│   ├── pages/
+│   ├── layouts/
+│   ├── lib/
+│   └── ...
+│
+├── public/
+│
+├── Dockerfile
+├── docker-compose.yml
+├── nginx.conf
+├── wrangler.jsonc
+│
+├── package.json
+├── package-lock.json
+├── tsconfig.json
+├── vite.config.ts
+│
+└── README.md
+```
+
+---
+
+# 🚀 10. LOCAL DEVELOPMENT
+
+### Prerequisites
+
+- Node.js
+- npm
+- Git
+- Docker Desktop (optional)
+- Convex project configuration
+- Hercules authentication configuration
+
+### Clone the repository
+
+```bash
+git clone https://github.com/Andydennyz/E_commerce_Luxe.git
+
+cd E_commerce_Luxe
+```
+
+### Install dependencies
+
+```bash
+npm ci
+```
+
+### Configure environment variables
+
+Create `.env.local`:
+
+```dotenv
+VITE_HERCULES_WEBSITE_ID=
+VITE_HERCULES_OIDC_AUTHORITY=
+VITE_HERCULES_OIDC_CLIENT_ID=
+
+VITE_CONVEX_URL=
+VITE_CONVEX_SITE_URL=
+```
+
+Never place private credentials in `VITE_*` variables.
+
+### Start development server
+
+```bash
+npm run dev
+```
+
+Open:
+
+```text
+http://localhost:5173
+```
+
+### Production build
+
+```bash
+npm run build
+```
+
+---
+
+# ☁️ 11. CLOUDFLARE D1 CONFIGURATION
+
+The Cloudflare D1 database provides the public storefront catalog.
+
+### Step 1 — Create the D1 database
+
+```bash
+npx wrangler d1 create e-commerce-luxe-storefront
+```
+
+### Step 2 — Configure wrangler.jsonc
+
+Update the D1 database binding and database ID.
+
+```jsonc
+{
+  "name": "e-commerce-luxe",
+  "pages_build_output_dir": "./dist",
+  "compatibility_date": "2026-12-21",
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "e-commerce-luxe-storefront",
+      "database_id": "YOUR_DATABASE_ID",
+      "migrations_dir": "./migrations"
+    }
+  ]
+}
+```
+
+### Step 3 — Apply database migrations
+
+```bash
+npx wrangler d1 migrations apply e-commerce-luxe-storefront --remote
+```
+
+### Step 4 — Configure synchronization secrets
+
+Configure the following backend-only settings:
+
+| Variable | Location |
+|:---|:---|
+| `STOREFRONT_D1_SYNC_SECRET` | Cloudflare Pages secret and Convex environment |
+| `STOREFRONT_D1_SYNC_URL` | Convex environment |
+
+The synchronization URL should point to:
+
+```text
+https://YOUR_PAGES_DOMAIN/api/internal/storefront-sync
+```
+
+The secret must be generated securely and must never be committed to GitHub.
+
+### Step 5 — Deploy
+
+```bash
+npm run build
+
+npx wrangler pages deploy dist --project-name YOUR_PAGES_PROJECT
+```
+
+### Step 6 — Initialize the catalog
+
+Open:
+
+```text
+/platform-admin
+```
+
+Use the **Backfill Catalog** action to populate D1 from Convex.
+
+Failed synchronization jobs can be retried through the administrative interface.
+
+### Local D1 migrations
+
+```bash
+npx wrangler d1 migrations apply e-commerce-luxe-storefront --local
+```
+
+**Note:** Running `npm run dev` alone starts Vite, not Cloudflare Pages Functions. Public storefront requests use the Convex fallback in that environment.
+
+---
+
+# 🐳 12. DOCKER DEPLOYMENT
+
+E-Commerce Luxe includes a multi-stage Docker configuration for portable production deployment.
+
+### Build and run
+
+Create `.env.docker` with the required public frontend configuration.
+
+```bash
+docker compose --env-file .env.docker up -d --build
+```
+
+### Access application
+
+```text
+http://localhost:8080
+```
+
+### Container management
+
+Check status:
+
+```bash
+docker compose ps
+```
+
+View logs:
+
+```bash
+docker compose logs -f ecommerce-luxe
+```
+
+Stop containers:
+
+```bash
+docker compose down
+```
+
+The Docker deployment serves the compiled frontend through Nginx. Convex and Cloudflare D1 remain independently hosted services.
+
+---
+
+# 🔄 13. BACKUP & RECOVERY STRATEGY
+
+The database architecture distinguishes between replication and backup.
+
+| System | Recovery Strategy |
+|:---|:---|
+| Convex | Authoritative data backup and recovery plan |
+| Cloudflare D1 | Rebuild from Convex |
+| Product images | Existing object-storage retention and recovery |
+| Synchronization jobs | Retry failed jobs |
+| Public catalog | Paginated initial backfill |
+
+### D1 recovery workflow
+
+```mermaid
+flowchart TD
+
+    A["D1 Data Loss / Corruption"]
+    B["Preserve Convex Authoritative Data"]
+    C["Recreate or Restore D1 Schema"]
+    D["Start Authorized Backfill"]
+    E["Paginated Convex Export"]
+    F["Tenant-Scoped D1 Upserts"]
+    G["Validate Catalog Records"]
+    H["Resume Normal Replication"]
+
+    A --> B
+    B --> C
+    C --> D
+    D --> E
+    E --> F
+    F --> G
+    G --> H
+```
+
+D1 recovery does not replace a separate backup strategy for Convex.
+
+---
+
+# 🧪 14. DEVELOPMENT & VERIFICATION
+
+Available project scripts:
+
+```bash
+npm run dev
+npm run build
+npm run lint
+npm run prettier-check
+```
+
+Important areas for automated verification:
+
+- Tenant isolation.
+- Catalog pagination.
+- Synchronization idempotency.
+- Synchronization retry behavior.
+- Initial catalog backfill.
+- D1 API response validation.
+- Convex fallback behavior.
+- Authentication and authorization.
+- Payment workflow validation.
+
+---
+
+# 🗺️ 15. ARCHITECTURAL DESIGN PRINCIPLES
+
+E-Commerce Luxe follows several important engineering principles:
+
+| Principle | Implementation |
+|:---|:---|
+| Single source of truth | Convex |
+| Read optimization | Cloudflare D1 |
+| One-way replication | Convex → D1 |
+| Tenant isolation | Explicit tenant keys |
+| Fault tolerance | Convex storefront fallback |
+| Data integrity | Idempotent synchronization |
+| Security | Server-side D1 access |
+| Scalability | Independent workspaces |
+| Maintainability | Modular frontend and backend |
+| Recoverability | Rebuildable D1 catalog |
+
+---
+
+# 🔮 16. FUTURE DEVELOPMENT
+
+Potential areas for continued expansion:
+
+- Advanced storefront analytics.
+- Centralized platform observability.
+- Automated synchronization monitoring.
+- Advanced inventory management.
+- Enhanced order tracking.
+- Intelligent product recommendations.
+- Advanced search infrastructure.
+- Automated deployment pipelines.
+- Multi-region storefront optimization.
+- Enhanced tenant billing and subscription management.
+
+---
+
+# 👨‍💻 DEVELOPER
+
+<div align="center">
+
+### BUILT BY ANDYDENNYZ
+
+**Engineering modern commerce infrastructure, one system at a time.**
+
+[![GitHub](https://img.shields.io/badge/GitHub-Andydennyz-181717?style=for-the-badge&logo=github)](https://github.com/Andydennyz)
+
+[![Repository](https://img.shields.io/badge/PROJECT-E--COMMERCE--LUXE-blue?style=for-the-badge&logo=github)](https://github.com/Andydennyz/E_commerce_Luxe)
+
+<br/>
+
+**E-COMMERCE LUXE**
+
+*Modern Commerce. Intelligent Architecture. Limitless Possibilities.*
+
+</div>
+
+
+
+
+
+## 🌐 Live Website
 
 **Live application:** https://e-commerce-luxe.pages.dev/
 
 The application is deployed using Cloudflare Pages, with backend services powered by Convex and authentication configured through Hercules.
 
-<<<<<<< HEAD
+< HEAD
 ## Store workspaces
 
 PD STORES remains the storefront at the root URL, with its existing data and `/admin` panel preserved. Signed-in users can request a named workspace at `/workspaces`; the separate platform-owner console at `/platform-admin` reviews requests and manages client workspace status. Access to that console is restricted to `andywesonga@gmail.com` and `khaliddina688@gmail.com`. Owners can archive and restore client workspaces without removing their data, rename them, transfer ownership to an existing team member, and view team details and management history. PD STORES is protected from these client-workspace actions. Approved storefronts use `/store/<workspace-slug>`, and each workspace admin panel is at `/store/<workspace-slug>/admin`. Workspace admins manage staff from the Team tab; staff join through email-bound links at `/workspace-invite/<token>` and can manage catalog and content only.
