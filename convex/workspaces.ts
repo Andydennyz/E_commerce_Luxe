@@ -3,8 +3,13 @@ import { internalMutation, mutation, query } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
-import { isPlatformAdminUser } from "./adminAccess";
 import {
+  ADMIN_EMAILS,
+  isAuthorizedAdminUser,
+  isPlatformAdminUser,
+} from "./adminAccess";
+import {
+  ensureDefaultWorkspaceAdmin,
   requireWorkspaceAdmin,
   requireWorkspaceAdminQuery,
 } from "./workspaceAccess";
@@ -164,6 +169,20 @@ async function ensureWorkspaceOwnerMembership(
   }
 }
 
+async function ensureDefaultWorkspaceAdmins(
+  ctx: MutationCtx,
+  workspaceId: Id<"workspaces">,
+) {
+  for (const email of ADMIN_EMAILS) {
+    const user = await ctx.db
+      .query("users")
+      .withIndex("by_email", (q) => q.eq("email", email))
+      .first();
+    if (!user) continue;
+    await ensureDefaultWorkspaceAdmin(ctx, workspaceId, user);
+  }
+}
+
 export const getBySlug = query({
   args: { slug: v.string() },
   returns: v.union(v.null(), workspaceSummary),
@@ -214,6 +233,7 @@ export const ensureDefault = mutation({
           existing._id,
         );
       }
+      await ensureDefaultWorkspaceAdmins(ctx, existing._id);
       return existing._id;
     }
 
@@ -230,6 +250,7 @@ export const ensureDefault = mutation({
       "upsert",
       workspaceId,
     );
+    await ensureDefaultWorkspaceAdmins(ctx, workspaceId);
     return workspaceId;
   },
 });
@@ -531,9 +552,13 @@ export const getMyRole = query({
       .withIndex("by_token", (q) => q.eq("tokenIdentifier", identity.tokenIdentifier))
       .unique();
     const isPlatformAdmin = isPlatformAdminUser(user, identity.email);
-    if (isPlatformAdmin) {
+    const workspace = await ctx.db.get(args.workspaceId);
+    const isDefaultWorkspaceAdmin =
+      workspace?.slug === "pd-stores" &&
+      isAuthorizedAdminUser(user, identity.email);
+    if (isPlatformAdmin || isDefaultWorkspaceAdmin) {
       return {
-        isPlatformAdmin: true,
+        isPlatformAdmin,
         isWorkspaceAdmin: true,
         isWorkspaceStaff: false,
         role: "admin" as const,

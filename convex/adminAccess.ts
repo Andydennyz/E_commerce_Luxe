@@ -17,7 +17,9 @@ export const PLATFORM_ADMIN_EMAILS = [
 
 export function isPlatformAdminEmail(email: string | undefined): boolean {
   return PLATFORM_ADMIN_EMAILS.includes(
-    (email ?? "").trim().toLowerCase() as (typeof PLATFORM_ADMIN_EMAILS)[number],
+    (email ?? "")
+      .trim()
+      .toLowerCase() as (typeof PLATFORM_ADMIN_EMAILS)[number],
   );
 }
 
@@ -28,13 +30,14 @@ export function isAuthorizedAdminEmail(email: string | undefined): boolean {
 }
 
 export function isPlatformAdminUser(
-  user: { role?: "admin" | "user"; email?: string } | null,
+  user: { email?: string } | null,
   authenticatedEmail: string | undefined,
 ): boolean {
   return Boolean(
-    user?.role === "admin" &&
-      isPlatformAdminEmail(authenticatedEmail) &&
-      user.email?.trim().toLowerCase() === authenticatedEmail?.trim().toLowerCase(),
+    user &&
+    isPlatformAdminEmail(authenticatedEmail) &&
+    user.email?.trim().toLowerCase() ===
+      authenticatedEmail?.trim().toLowerCase(),
   );
 }
 
@@ -44,12 +47,13 @@ export function getAdminDisplayName(email: string | undefined): string | null {
 }
 
 export function isAuthorizedAdminUser(
-  user: { role?: "admin" | "user"; email?: string } | null,
+  user: { email?: string } | null,
   authenticatedEmail: string | undefined,
 ): boolean {
   return Boolean(
-    user?.role === "admin" &&
-      isAuthorizedAdminEmail(authenticatedEmail) &&
-      user.email?.trim().toLowerCase() === authenticatedEmail?.trim().toLowerCase(),
+    user &&
+    isAuthorizedAdminEmail(authenticatedEmail) &&
+    user.email?.trim().toLowerCase() ===
+      authenticatedEmail?.trim().toLowerCase(),
   );
 }

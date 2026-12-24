@@ -6,6 +6,7 @@ import {
   isAuthorizedAdminEmail,
   isAuthorizedAdminUser,
 } from "./adminAccess";
+import { ensureDefaultWorkspaceAdmin as ensureDefaultWorkspaceAdminMembership } from "./workspaceAccess";
 
 async function claimWorkspacesForEmail(
   ctx: MutationCtx,
@@ -43,6 +44,23 @@ async function claimWorkspacesForEmail(
   }
 }
 
+async function ensureDefaultWorkspaceAdmin(
+  ctx: MutationCtx,
+  userId: Id<"users">,
+  email?: string,
+) {
+  if (!isAuthorizedAdminEmail(email)) return;
+  const workspace = await ctx.db
+    .query("workspaces")
+    .withIndex("by_slug", (q) => q.eq("slug", "pd-stores"))
+    .unique();
+  if (!workspace || workspace.status !== "active") return;
+  await ensureDefaultWorkspaceAdminMembership(ctx, workspace._id, {
+    _id: userId,
+    email,
+  });
+}
+
 export const updateCurrentUser = mutation({
   args: {},
   handler: async (ctx) => {
@@ -64,6 +82,7 @@ export const updateCurrentUser = mutation({
         role: isAdminEmail ? "admin" : "user",
       });
       await claimWorkspacesForEmail(ctx, existing._id, identity.email);
+      await ensureDefaultWorkspaceAdmin(ctx, existing._id, identity.email);
       return existing._id;
     }
 
@@ -75,6 +94,7 @@ export const updateCurrentUser = mutation({
       role: isAdminEmail ? "admin" : "user",
     });
     await claimWorkspacesForEmail(ctx, userId, identity.email);
+    await ensureDefaultWorkspaceAdmin(ctx, userId, identity.email);
     return userId;
   },
 });
