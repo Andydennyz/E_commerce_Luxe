@@ -32,11 +32,7 @@ export default defineSchema({
     trialEndsAt: v.optional(v.number()),
     trialExpiredAt: v.optional(v.number()),
     billingMode: v.optional(
-      v.union(
-        v.literal("trial"),
-        v.literal("manual"),
-        v.literal("paid"),
-      ),
+      v.union(v.literal("trial"), v.literal("manual"), v.literal("paid")),
     ),
     suspensionReason: v.optional(
       v.union(v.literal("trial_expired"), v.literal("manual")),
@@ -106,24 +102,24 @@ export default defineSchema({
   }).index("by_workspace_and_createdAt", ["workspaceId", "createdAt"]),
 
   platformClientErrors: defineTable({
-  source: v.union(
-    v.literal("window_error"),
-    v.literal("unhandled_rejection"),
-    v.literal("react_error"),
-  ),
-  message: v.string(),
-  stack: v.optional(v.string()),
-  route: v.string(),
-  userAgent: v.optional(v.string()),
-  actorUserId: v.id("users"),
-  actorEmail: v.optional(v.string()),
-  createdAt: v.number(),
-  status: v.union(v.literal("open"), v.literal("resolved")),
-  resolvedAt: v.optional(v.number()),
-  resolvedBy: v.optional(v.id("users")),
+    source: v.union(
+      v.literal("window_error"),
+      v.literal("unhandled_rejection"),
+      v.literal("react_error"),
+    ),
+    message: v.string(),
+    stack: v.optional(v.string()),
+    route: v.string(),
+    userAgent: v.optional(v.string()),
+    actorUserId: v.id("users"),
+    actorEmail: v.optional(v.string()),
+    createdAt: v.number(),
+    status: v.union(v.literal("open"), v.literal("resolved")),
+    resolvedAt: v.optional(v.number()),
+    resolvedBy: v.optional(v.id("users")),
   })
-  .index("by_created_at", ["createdAt"])
-  .index("by_user_and_created_at", ["actorUserId", "createdAt"]),
+    .index("by_created_at", ["createdAt"])
+    .index("by_user_and_created_at", ["actorUserId", "createdAt"]),
 
   categories: defineTable({
     workspaceId: v.optional(v.id("workspaces")),
@@ -455,8 +451,13 @@ export default defineSchema({
     ownerEmail: v.union(v.string(), v.null()),
     deletedAt: v.number(),
     deletionStatus: v.optional(
-      v.union(v.literal("deleting"), v.literal("complete")),
+      v.union(
+        v.literal("deleting"),
+        v.literal("failed"),
+        v.literal("complete"),
+      ),
     ),
+    deletionError: v.optional(v.string()),
     restoredAt: v.optional(v.number()),
     restoredWorkspaceId: v.optional(v.id("workspaces")),
   }).index("by_deleted_at", ["deletedAt"]),

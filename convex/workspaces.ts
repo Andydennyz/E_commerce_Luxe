@@ -58,20 +58,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function remapIds(
-  value: unknown,
-  idMap: Map<string, string>,
-): unknown {
+function remapIds(value: unknown, idMap: Map<string, string>): unknown {
   if (typeof value === "string") return idMap.get(value) ?? value;
   if (Array.isArray(value)) {
     return value.map((item) => remapIds(item, idMap));
   }
   if (isRecord(value)) {
     return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [
-        key,
-        remapIds(item, idMap),
-      ]),
+      Object.entries(value).map(([key, item]) => [key, remapIds(item, idMap)]),
     );
   }
   return value;
@@ -124,7 +118,9 @@ async function getPlatformAdmin(ctx: MutationCtx | QueryCtx) {
   if (!identity) return null;
   const user = await ctx.db
     .query("users")
-    .withIndex("by_token", (q) => q.eq("tokenIdentifier", identity.tokenIdentifier))
+    .withIndex("by_token", (q) =>
+      q.eq("tokenIdentifier", identity.tokenIdentifier),
+    )
     .unique();
   return isPlatformAdminUser(user, identity.email) ? user : null;
 }
@@ -212,7 +208,9 @@ export const ensureDefault = mutation({
   returns: v.id("workspaces"),
   handler: async (ctx) => {
     if (!(await getPlatformAdmin(ctx))) {
-      throw new Error("Only platform owners can initialize the PD STORES workspace");
+      throw new Error(
+        "Only platform owners can initialize the PD STORES workspace",
+      );
     }
     const existing = await ctx.db
       .query("workspaces")
@@ -264,14 +262,18 @@ export const requestWorkspace = mutation({
 
     const user = await ctx.db
       .query("users")
-      .withIndex("by_token", (q) => q.eq("tokenIdentifier", identity.tokenIdentifier))
+      .withIndex("by_token", (q) =>
+        q.eq("tokenIdentifier", identity.tokenIdentifier),
+      )
       .unique();
     if (!user) throw new Error("Your account profile is not ready yet");
 
     const name = args.name.trim();
     const slug = makeSlug(name);
     if (name.length < 2 || name.length > 60 || slug.length < 2) {
-      throw new Error("Workspace name must be 2–60 characters and include letters or numbers");
+      throw new Error(
+        "Workspace name must be 2–60 characters and include letters or numbers",
+      );
     }
     if (slug === "pd-stores") {
       throw new Error("That workspace name is reserved");
@@ -293,11 +295,11 @@ export const requestWorkspace = mutation({
         : {}),
     });
     await enqueueStorefrontSync(
-        ctx,
-        "workspace",
-        workspaceId,
-        "upsert",
-        workspaceId,
+      ctx,
+      "workspace",
+      workspaceId,
+      "upsert",
+      workspaceId,
     );
     await recordWorkspaceEvent(
       ctx,
@@ -322,10 +324,7 @@ export const createWorkspaceForEmail = mutation({
       throw new Error("Only platform owners can create workspaces");
     }
     const email = args.email.trim().toLowerCase();
-    if (
-      email.length > 254 ||
-      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
-    ) {
+    if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       throw new Error("Enter a valid email address");
     }
     const name = args.name.trim();
@@ -398,7 +397,9 @@ export const getMyWorkspaces = query({
     if (!identity) return [];
     const user = await ctx.db
       .query("users")
-      .withIndex("by_token", (q) => q.eq("tokenIdentifier", identity.tokenIdentifier))
+      .withIndex("by_token", (q) =>
+        q.eq("tokenIdentifier", identity.tokenIdentifier),
+      )
       .unique();
     if (!user) return [];
 
@@ -411,8 +412,10 @@ export const getMyWorkspaces = query({
       .withIndex("by_creator", (q) => q.eq("createdBy", user._id))
       .take(50);
     const byId = new Map(
-      [...memberships.map((membership) => membership.workspaceId), ...created.map((item) => item._id)]
-        .map((id) => [id, true] as const),
+      [
+        ...memberships.map((membership) => membership.workspaceId),
+        ...created.map((item) => item._id),
+      ].map((id) => [id, true] as const),
     );
     const workspaces = await Promise.all(
       [...byId.keys()].map((id) => ctx.db.get(id)),
@@ -549,7 +552,9 @@ export const getMyRole = query({
     }
     const user = await ctx.db
       .query("users")
-      .withIndex("by_token", (q) => q.eq("tokenIdentifier", identity.tokenIdentifier))
+      .withIndex("by_token", (q) =>
+        q.eq("tokenIdentifier", identity.tokenIdentifier),
+      )
       .unique();
     const isPlatformAdmin = isPlatformAdminUser(user, identity.email);
     const workspace = await ctx.db.get(args.workspaceId);
@@ -702,7 +707,8 @@ export const reactivateWorkspace = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const actor = await getPlatformAdmin(ctx);
-    if (!actor) throw new Error("Only platform owners can reactivate workspaces");
+    if (!actor)
+      throw new Error("Only platform owners can reactivate workspaces");
     const workspace = await ctx.db.get(args.workspaceId);
     if (!workspace || workspace.isDefault) {
       throw new Error("Client workspace not found");
@@ -837,7 +843,8 @@ export const restoreWorkspace = mutation({
       "upsert",
       workspace._id,
     );
-    if (status === "active") await ensureWorkspaceOwnerMembership(ctx, workspace);
+    if (status === "active")
+      await ensureWorkspaceOwnerMembership(ctx, workspace);
     await recordWorkspaceEvent(
       ctx,
       workspace._id,
@@ -909,59 +916,119 @@ export const continueWorkspaceDelete = internalMutation({
       throw new Error("Invalid workspace deletion progress");
     }
 
-    if (args.tableIndex >= WORKSPACE_TABLES.length) {
-      await ctx.db.patch(backup._id, { deletionStatus: "complete" });
+    try {
+      if (args.tableIndex >= WORKSPACE_TABLES.length) {
+        await ctx.db.patch(backup._id, {
+          deletionStatus: "complete",
+          deletionError: undefined,
+        });
+        return null;
+      }
+
+      const tableName = WORKSPACE_TABLES[args.tableIndex];
+      const documents =
+        tableName === "workspaceAuditLog"
+          ? await ctx.db
+              .query("workspaceAuditLog")
+              .withIndex("by_workspace_and_createdAt", (q) =>
+                q.eq("workspaceId", args.workspaceId),
+              )
+              .take(WORKSPACE_DELETE_BATCH_SIZE)
+          : tableName === "messages"
+            ? await ctx.db
+                .query("messages")
+                .withIndex("by_workspace_and_user", (q) =>
+                  q.eq("workspaceId", args.workspaceId),
+                )
+                .take(WORKSPACE_DELETE_BATCH_SIZE)
+            : await ctx.db
+                .query(tableName as "categories")
+                .withIndex("by_workspace", (q) =>
+                  q.eq("workspaceId", args.workspaceId),
+                )
+                .take(WORKSPACE_DELETE_BATCH_SIZE);
+
+      let sequence = await ctx.db
+        .query("workspaceBackupItems")
+        .withIndex("by_backup_and_sequence", (q) =>
+          q.eq("backupId", backup._id),
+        )
+        .order("desc")
+        .first()
+        .then((item) => (item?.sequence ?? -1) + 1);
+
+      for (const document of documents) {
+        if (tableName === "categories" || tableName === "products") {
+          await enqueueStorefrontSync(
+            ctx,
+            tableName === "categories" ? "category" : "product",
+            document._id,
+            "delete",
+            args.workspaceId,
+          );
+        }
+        await ctx.db.insert("workspaceBackupItems", {
+          backupId: backup._id,
+          sequence,
+          tableName,
+          originalId: document._id,
+          document: JSON.stringify(document),
+        });
+        sequence += 1;
+        await ctx.db.delete(document._id);
+      }
+
+      await ctx.scheduler.runAfter(
+        0,
+        internal.workspaces.continueWorkspaceDelete,
+        {
+          backupId: backup._id,
+          workspaceId: args.workspaceId,
+          tableIndex:
+            documents.length === WORKSPACE_DELETE_BATCH_SIZE
+              ? args.tableIndex
+              : args.tableIndex + 1,
+        },
+      );
+      return null;
+    } catch (error) {
+      const latestBackup = await ctx.db.get(args.backupId);
+      if (!latestBackup) throw error;
+      await ctx.db.patch(latestBackup._id, {
+        deletionStatus: "failed",
+        deletionError:
+          error instanceof Error
+            ? error.message.slice(0, 500)
+            : String(error).slice(0, 500),
+      });
       return null;
     }
+  },
+});
 
-    const tableName = WORKSPACE_TABLES[args.tableIndex];
-    const documents = await ctx.db
-      .query(tableName as "categories")
-      .withIndex("by_workspace", (q) =>
-        q.eq("workspaceId", args.workspaceId),
-      )
-      .take(WORKSPACE_DELETE_BATCH_SIZE);
-
-    let sequence = await ctx.db
-      .query("workspaceBackupItems")
-      .withIndex("by_backup_and_sequence", (q) =>
-        q.eq("backupId", backup._id),
-      )
-      .order("desc")
-      .first()
-      .then((item) => (item?.sequence ?? -1) + 1);
-
-    for (const document of documents) {
-      if (tableName === "categories" || tableName === "products") {
-        await enqueueStorefrontSync(
-          ctx,
-          tableName === "categories" ? "category" : "product",
-          document._id,
-          "delete",
-          args.workspaceId,
-        );
-      }
-      await ctx.db.insert("workspaceBackupItems", {
-        backupId: backup._id,
-        sequence,
-        tableName,
-        originalId: document._id,
-        document: JSON.stringify(document),
-      });
-      sequence += 1;
-      await ctx.db.delete(document._id);
+export const retryWorkspaceBackupPreparation = mutation({
+  args: { backupId: v.id("workspaceBackups") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    if (!(await getPlatformAdmin(ctx))) {
+      throw new Error("Only platform owners can retry workspace backups");
+    }
+    const backup = await ctx.db.get(args.backupId);
+    if (!backup || backup.deletionStatus === "complete") {
+      throw new Error("Workspace backup is not awaiting preparation");
     }
 
+    await ctx.db.patch(backup._id, {
+      deletionStatus: "deleting",
+      deletionError: undefined,
+    });
     await ctx.scheduler.runAfter(
       0,
       internal.workspaces.continueWorkspaceDelete,
       {
         backupId: backup._id,
-        workspaceId: args.workspaceId,
-        tableIndex:
-          documents.length === WORKSPACE_DELETE_BATCH_SIZE
-            ? args.tableIndex
-            : args.tableIndex + 1,
+        workspaceId: backup.originalWorkspaceId as Id<"workspaces">,
+        tableIndex: 0,
       },
     );
     return null;
@@ -979,8 +1046,10 @@ export const listWorkspaceBackups = query({
       deletedAt: v.number(),
       deletionStatus: v.union(
         v.literal("deleting"),
+        v.literal("failed"),
         v.literal("complete"),
       ),
+      deletionError: v.union(v.string(), v.null()),
       restoredAt: v.union(v.number(), v.null()),
       restoredWorkspaceId: v.union(v.id("workspaces"), v.null()),
     }),
@@ -999,6 +1068,7 @@ export const listWorkspaceBackups = query({
       ownerEmail: backup.ownerEmail,
       deletedAt: backup.deletedAt,
       deletionStatus: backup.deletionStatus ?? "complete",
+      deletionError: backup.deletionError ?? null,
       restoredAt: backup.restoredAt ?? null,
       restoredWorkspaceId: backup.restoredWorkspaceId ?? null,
     }));
@@ -1019,7 +1089,7 @@ export const restoreWorkspaceFromBackup = mutation({
     }
     const backup = await ctx.db.get(args.backupId);
     if (!backup) throw new Error("Workspace backup not found");
-    if (backup.deletionStatus === "deleting") {
+    if ((backup.deletionStatus ?? "complete") !== "complete") {
       throw new Error("Workspace backup is still being prepared");
     }
     if (backup.restoredAt) {
@@ -1043,12 +1113,13 @@ export const restoreWorkspaceFromBackup = mutation({
     }
 
     const ownerEmail = backup.ownerEmail;
-    const existingOwner = ownerEmail !== null
-      ? await ctx.db
-          .query("users")
-          .withIndex("by_email", (q) => q.eq("email", ownerEmail))
-          .first()
-      : null;
+    const existingOwner =
+      ownerEmail !== null
+        ? await ctx.db
+            .query("users")
+            .withIndex("by_email", (q) => q.eq("email", ownerEmail))
+            .first()
+        : null;
     const now = Date.now();
     const workspaceId = await ctx.db.insert("workspaces", {
       name,
@@ -1073,9 +1144,7 @@ export const restoreWorkspaceFromBackup = mutation({
     idMap.set(backup.originalWorkspaceId, workspaceId);
     const items = await ctx.db
       .query("workspaceBackupItems")
-      .withIndex("by_backup_and_sequence", (q) =>
-        q.eq("backupId", backup._id),
-      )
+      .withIndex("by_backup_and_sequence", (q) => q.eq("backupId", backup._id))
       .order("asc")
       .take(5000);
     if (items.length === 5000) {
@@ -1146,7 +1215,7 @@ export const permanentlyDeleteWorkspaceBackup = mutation({
     }
     const backup = await ctx.db.get(args.backupId);
     if (!backup) throw new Error("Workspace backup not found");
-    if (backup.deletionStatus === "deleting") {
+    if ((backup.deletionStatus ?? "complete") !== "complete") {
       throw new Error("Workspace backup is still being prepared");
     }
     if (args.expectedName.trim() !== backup.originalName) {
@@ -1154,9 +1223,7 @@ export const permanentlyDeleteWorkspaceBackup = mutation({
     }
     const items = ctx.db
       .query("workspaceBackupItems")
-      .withIndex("by_backup_and_sequence", (q) =>
-        q.eq("backupId", backup._id),
-      );
+      .withIndex("by_backup_and_sequence", (q) => q.eq("backupId", backup._id));
     for await (const item of items) {
       await ctx.db.delete(item._id);
     }
@@ -1210,7 +1277,8 @@ export const transferWorkspaceOwnership = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const actor = await getPlatformAdmin(ctx);
-    if (!actor) throw new Error("Only platform owners can transfer workspace ownership");
+    if (!actor)
+      throw new Error("Only platform owners can transfer workspace ownership");
     const workspace = await ctx.db.get(args.workspaceId);
     if (!workspace || workspace.isDefault) {
       throw new Error("Client workspace not found");
@@ -1338,13 +1406,15 @@ export const getWorkspaceManagementDetails = query({
       billingMode: workspace.billingMode ?? null,
       suspensionReason: workspace.suspensionReason ?? null,
       members,
-      history: history.map(({ actorName, actorEmail, action, summary, createdAt }) => ({
-        actorName,
-        actorEmail,
-        action,
-        summary,
-        createdAt,
-      })),
+      history: history.map(
+        ({ actorName, actorEmail, action, summary, createdAt }) => ({
+          actorName,
+          actorEmail,
+          action,
+          summary,
+          createdAt,
+        }),
+      ),
     };
   },
 });
@@ -1354,7 +1424,9 @@ function hashInvitationToken(token: string): Promise<ArrayBuffer> {
 }
 
 function bytesToHex(bytes: Uint8Array) {
-  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join(
+    "",
+  );
 }
 
 export const getWorkspaceTeam = query({
@@ -1379,7 +1451,10 @@ export const getWorkspaceTeam = query({
     ),
   }),
   handler: async (ctx, args) => {
-    const { workspace } = await requireWorkspaceAdminQuery(ctx, args.workspaceSlug);
+    const { workspace } = await requireWorkspaceAdminQuery(
+      ctx,
+      args.workspaceSlug,
+    );
     const memberships = await ctx.db
       .query("workspaceMemberships")
       .withIndex("by_workspace", (q) => q.eq("workspaceId", workspace._id))
@@ -1422,12 +1497,12 @@ export const inviteWorkspaceStaff = mutation({
   },
   returns: v.object({ token: v.string(), expiresAt: v.number() }),
   handler: async (ctx, args) => {
-    const { workspace, userId } = await requireWorkspaceAdmin(ctx, args.workspaceSlug);
+    const { workspace, userId } = await requireWorkspaceAdmin(
+      ctx,
+      args.workspaceSlug,
+    );
     const email = args.email.trim().toLowerCase();
-    if (
-      email.length > 254 ||
-      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
-    ) {
+    if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       throw new Error("Enter a valid email address");
     }
     const existingUser = await ctx.db
@@ -1441,7 +1516,8 @@ export const inviteWorkspaceStaff = mutation({
           q.eq("userId", existingUser._id).eq("workspaceId", workspace._id),
         )
         .unique();
-      if (membership) throw new Error("This user already belongs to the workspace");
+      if (membership)
+        throw new Error("This user already belongs to the workspace");
     }
     const pending = await ctx.db
       .query("workspaceInvitations")
@@ -1451,9 +1527,12 @@ export const inviteWorkspaceStaff = mutation({
       .order("desc")
       .take(20);
     const now = Date.now();
-    if (pending.some((invitation) =>
-      invitation.status === "pending" && invitation.expiresAt > now
-    )) {
+    if (
+      pending.some(
+        (invitation) =>
+          invitation.status === "pending" && invitation.expiresAt > now,
+      )
+    ) {
       throw new Error("A valid invitation has already been sent to this email");
     }
 
@@ -1500,7 +1579,8 @@ export const getInvitationPreview = query({
       !invitation ||
       invitation.status !== "pending" ||
       invitation.expiresAt <= args.now
-    ) return null;
+    )
+      return null;
     const workspace = await ctx.db.get(invitation.workspaceId);
     if (!workspace || workspace.status !== "active") return null;
     return {
@@ -1517,11 +1597,14 @@ export const acceptWorkspaceInvitation = mutation({
   returns: v.object({ workspaceSlug: v.string(), workspaceName: v.string() }),
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
-    if (!identity?.email) throw new Error("Sign in with the invited email address");
+    if (!identity?.email)
+      throw new Error("Sign in with the invited email address");
     const email = identity.email.trim().toLowerCase();
     const user = await ctx.db
       .query("users")
-      .withIndex("by_token", (q) => q.eq("tokenIdentifier", identity.tokenIdentifier))
+      .withIndex("by_token", (q) =>
+        q.eq("tokenIdentifier", identity.tokenIdentifier),
+      )
       .unique();
     if (!user) throw new Error("Your account profile is not ready yet");
 
@@ -1537,7 +1620,9 @@ export const acceptWorkspaceInvitation = mutation({
       invitation.status !== "pending" ||
       invitation.expiresAt <= Date.now()
     ) {
-      throw new Error("This invitation is invalid, expired, or has been revoked");
+      throw new Error(
+        "This invitation is invalid, expired, or has been revoked",
+      );
     }
     if (invitation.email !== email) {
       throw new Error(`This invitation was sent to ${invitation.email}`);
@@ -1552,7 +1637,8 @@ export const acceptWorkspaceInvitation = mutation({
         q.eq("userId", user._id).eq("workspaceId", workspace._id),
       )
       .unique();
-    if (existingMembership) throw new Error("You already belong to this workspace");
+    if (existingMembership)
+      throw new Error("You already belong to this workspace");
 
     const memberships = await ctx.db
       .query("workspaceMemberships")
@@ -1604,7 +1690,9 @@ async function ensureAnotherWorkspaceAdmin(
     .query("workspaceMemberships")
     .withIndex("by_workspace", (q) => q.eq("workspaceId", workspaceId))
     .take(100);
-  if (memberships.filter((membership) => membership.role === "admin").length <= 1) {
+  if (
+    memberships.filter((membership) => membership.role === "admin").length <= 1
+  ) {
     throw new Error("A workspace must keep at least one admin");
   }
 }

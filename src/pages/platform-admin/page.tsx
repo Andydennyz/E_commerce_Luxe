@@ -1,5 +1,10 @@
 import { useEffect, useState } from "react";
-import { Authenticated, Unauthenticated, useMutation, useQuery } from "convex/react";
+import {
+  Authenticated,
+  Unauthenticated,
+  useMutation,
+  useQuery,
+} from "convex/react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import {
@@ -31,6 +36,15 @@ import GlassCard from "@/components/glass-card.tsx";
 import PlatformDiagnosticLogs from "@/components/platform-diagnostic-logs.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { SignInButton } from "@/components/ui/signin.tsx";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog.tsx";
 
 function CreateWorkspacePanel({
   onCreate,
@@ -136,6 +150,7 @@ function CreateWorkspacePanel({
 function WorkspaceBackupsPanel({
   onRestore,
   onPermanentDelete,
+  onResume,
 }: {
   onRestore: (
     backupId: Id<"workspaceBackups">,
@@ -146,6 +161,7 @@ function WorkspaceBackupsPanel({
     backupId: Id<"workspaceBackups">,
     expectedName: string,
   ) => Promise<null>;
+  onResume: (backupId: Id<"workspaceBackups">) => Promise<null>;
 }) {
   const backups = useQuery(api.workspaces.listWorkspaceBackups);
   const [workingId, setWorkingId] = useState<Id<"workspaceBackups"> | null>(
@@ -222,6 +238,22 @@ function WorkspaceBackupsPanel({
     }
   };
 
+  const resumePreparation = async (backupId: Id<"workspaceBackups">) => {
+    setWorkingId(backupId);
+    try {
+      await onResume(backupId);
+      toast.success("Workspace backup preparation resumed");
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Unable to resume workspace backup preparation",
+      );
+    } finally {
+      setWorkingId(null);
+    }
+  };
+
   return (
     <section className="space-y-4">
       <div className="flex items-center gap-3">
@@ -260,7 +292,24 @@ function WorkspaceBackupsPanel({
                     Preparing secure backup...
                   </p>
                 )}
+                {backup.deletionStatus === "failed" && (
+                  <p className="mt-2 text-xs text-destructive">
+                    Backup preparation failed
+                    {backup.deletionError ? `: ${backup.deletionError}` : "."}
+                  </p>
+                )}
               </div>
+              {backup.deletionStatus !== "complete" && (
+                <button
+                  type="button"
+                  onClick={() => void resumePreparation(backup._id)}
+                  disabled={workingId === backup._id}
+                  className="inline-flex shrink-0 items-center gap-1 self-start rounded-sm border border-primary/30 px-3 py-2 text-xs uppercase tracking-wider text-primary disabled:opacity-50"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  {workingId === backup._id ? "Resuming..." : "Resume backup"}
+                </button>
+              )}
               {!backup.restoredAt && backup.deletionStatus === "complete" && (
                 <div className="flex flex-wrap gap-2">
                   <button
@@ -302,8 +351,9 @@ function StorefrontSyncPanel() {
   const startBackfill = useMutation(api.storefrontSync.startBackfill);
   const retryFailedJob = useMutation(api.storefrontSync.retryFailedJob);
   const [backfilling, setBackfilling] = useState(false);
-  const [workingId, setWorkingId] =
-    useState<Id<"storefrontSyncJobs"> | null>(null);
+  const [workingId, setWorkingId] = useState<Id<"storefrontSyncJobs"> | null>(
+    null,
+  );
 
   const runBackfill = async () => {
     if (
@@ -423,13 +473,25 @@ function PlatformAdminConsole() {
   const archiveWorkspace = useMutation(api.workspaces.archiveWorkspace);
   const restoreWorkspace = useMutation(api.workspaces.restoreWorkspace);
   const renameWorkspace = useMutation(api.workspaces.renameWorkspace);
-  const transferOwnership = useMutation(api.workspaces.transferWorkspaceOwnership);
+  const transferOwnership = useMutation(
+    api.workspaces.transferWorkspaceOwnership,
+  );
   const createWorkspace = useMutation(api.workspaces.createWorkspaceForEmail);
   const deleteWorkspace = useMutation(api.workspaces.deleteWorkspaceAndBackup);
+  const retryBackupPreparation = useMutation(
+    api.workspaces.retryWorkspaceBackupPreparation,
+  );
   const restoreBackup = useMutation(api.workspaces.restoreWorkspaceFromBackup);
   const permanentlyDeleteBackup = useMutation(
     api.workspaces.permanentlyDeleteWorkspaceBackup,
   );
+  const [workspaceDeleteTarget, setWorkspaceDeleteTarget] = useState<{
+    workspaceId: Id<"workspaces">;
+    name: string;
+  } | null>(null);
+  const [workspaceDeleteConfirmation, setWorkspaceDeleteConfirmation] =
+    useState("");
+  const [deletingWorkspace, setDeletingWorkspace] = useState(false);
 
   useEffect(() => {
     if (isPlatformAdmin) {
@@ -470,9 +532,13 @@ function PlatformAdminConsole() {
   ) => {
     try {
       await reviewRequest({ workspaceId, decision });
-      toast.success(decision === "approve" ? "Workspace approved" : "Workspace declined");
+      toast.success(
+        decision === "approve" ? "Workspace approved" : "Workspace declined",
+      );
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Unable to review workspace");
+      toast.error(
+        error instanceof Error ? error.message : "Unable to review workspace",
+      );
     }
   };
 
@@ -490,14 +556,13 @@ function PlatformAdminConsole() {
             : "Workspace declined",
       );
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Unable to update workspace");
+      toast.error(
+        error instanceof Error ? error.message : "Unable to update workspace",
+      );
     }
   };
 
-  const extend = async (
-    workspaceId: Id<"workspaces">,
-    days: number,
-  ) => {
+  const extend = async (workspaceId: Id<"workspaces">, days: number) => {
     try {
       await extendTrial({ workspaceId, days });
       toast.success(`Trial extended by ${days} days`);
@@ -516,7 +581,9 @@ function PlatformAdminConsole() {
       toast.success("Workspace manually reactivated");
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "Unable to reactivate workspace",
+        error instanceof Error
+          ? error.message
+          : "Unable to reactivate workspace",
       );
     }
   };
@@ -526,7 +593,9 @@ function PlatformAdminConsole() {
       await archiveWorkspace({ workspaceId });
       toast.success("Workspace archived; its data is retained");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Unable to archive workspace");
+      toast.error(
+        error instanceof Error ? error.message : "Unable to archive workspace",
+      );
     }
   };
 
@@ -535,42 +604,33 @@ function PlatformAdminConsole() {
       await restoreWorkspace({ workspaceId });
       toast.success("Workspace restored");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Unable to restore workspace");
+      toast.error(
+        error instanceof Error ? error.message : "Unable to restore workspace",
+      );
     }
   };
 
-  const deleteWorkspaceWithBackup = async (
-    workspaceId: Id<"workspaces">,
-    name: string,
-  ) => {
+  const confirmWorkspaceDeletion = async () => {
+    const target = workspaceDeleteTarget;
     if (
-      !window.confirm(
-        `Delete "${name}" and move its data into a restoreable backup?`,
-      )
+      !target ||
+      workspaceDeleteConfirmation.trim() !== target.name ||
+      deletingWorkspace
     ) {
       return;
     }
-    const typedName = window.prompt(
-      `Type "${name}" exactly to confirm deletion.`,
-    );
-    if (typedName !== name) {
-      toast.error("Workspace name did not match");
-      return;
-    }
-    if (
-      !window.confirm(
-        "Final confirmation: this removes the workspace URL and live workspace data. A backup will remain.",
-      )
-    ) {
-      return;
-    }
+    setDeletingWorkspace(true);
     try {
-      await deleteWorkspace({ workspaceId });
-      toast.success("Workspace deleted and backed up");
+      await deleteWorkspace({ workspaceId: target.workspaceId });
+      toast.success("Workspace deleted; backup preparation has started");
+      setWorkspaceDeleteTarget(null);
+      setWorkspaceDeleteConfirmation("");
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : "Unable to delete workspace",
       );
+    } finally {
+      setDeletingWorkspace(false);
     }
   };
 
@@ -580,7 +640,9 @@ function PlatformAdminConsole() {
       toast.success("Workspace renamed");
       return true;
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Unable to rename workspace");
+      toast.error(
+        error instanceof Error ? error.message : "Unable to rename workspace",
+      );
       return false;
     }
   };
@@ -594,13 +656,19 @@ function PlatformAdminConsole() {
       toast.success("Workspace ownership transferred");
       return true;
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Unable to transfer ownership");
+      toast.error(
+        error instanceof Error ? error.message : "Unable to transfer ownership",
+      );
       return false;
     }
   };
 
-  const requests = workspaces.filter((workspace) => workspace.status === "pending");
-  const managedWorkspaces = workspaces.filter((workspace) => workspace.status !== "pending");
+  const requests = workspaces.filter(
+    (workspace) => workspace.status === "pending",
+  );
+  const managedWorkspaces = workspaces.filter(
+    (workspace) => workspace.status !== "pending",
+  );
   const activeCount = workspaces.filter(
     (workspace) => workspace.status === "active",
   ).length;
@@ -697,25 +765,36 @@ function PlatformAdminConsole() {
             </span>
           </div>
           {requests.length === 0 ? (
-            <GlassCard className="p-6 text-sm text-muted-foreground">No pending workspace requests.</GlassCard>
-          ) : requests.map((workspace) => (
-            <WorkspaceCard
-              key={workspace._id}
-              workspace={workspace}
-              onApprove={() => void decide(workspace._id, "approve")}
-              onReject={() => void decide(workspace._id, "reject")}
-              onArchive={() => {
-                if (window.confirm(`Archive "${workspace.name}"? Its storefront will be disabled, but its data will be retained and can be restored.`)) {
-                  void archive(workspace._id);
+            <GlassCard className="p-6 text-sm text-muted-foreground">
+              No pending workspace requests.
+            </GlassCard>
+          ) : (
+            requests.map((workspace) => (
+              <WorkspaceCard
+                key={workspace._id}
+                workspace={workspace}
+                onApprove={() => void decide(workspace._id, "approve")}
+                onReject={() => void decide(workspace._id, "reject")}
+                onArchive={() => {
+                  if (
+                    window.confirm(
+                      `Archive "${workspace.name}"? Its storefront will be disabled, but its data will be retained and can be restored.`,
+                    )
+                  ) {
+                    void archive(workspace._id);
+                  }
+                }}
+                onRename={(name) => rename(workspace._id, name)}
+                onTransfer={(userId) => transfer(workspace._id, userId)}
+                onDelete={() =>
+                  setWorkspaceDeleteTarget({
+                    workspaceId: workspace._id,
+                    name: workspace.name,
+                  })
                 }
-              }}
-              onRename={(name) => rename(workspace._id, name)}
-              onTransfer={(userId) => transfer(workspace._id, userId)}
-              onDelete={() =>
-                void deleteWorkspaceWithBackup(workspace._id, workspace.name)
-              }
-            />
-          ))}
+              />
+            ))
+          )}
         </section>
 
         <section className="space-y-4">
@@ -737,7 +816,11 @@ function PlatformAdminConsole() {
               onReactivate={() => void reactivate(workspace._id)}
               onExtendTrial={(days) => extend(workspace._id, days)}
               onArchive={() => {
-                if (window.confirm(`Archive "${workspace.name}"? Its storefront will be disabled, but its data will be retained and can be restored.`)) {
+                if (
+                  window.confirm(
+                    `Archive "${workspace.name}"? Its storefront will be disabled, but its data will be retained and can be restored.`,
+                  )
+                ) {
                   void archive(workspace._id);
                 }
               }}
@@ -745,7 +828,10 @@ function PlatformAdminConsole() {
               onRename={(name) => rename(workspace._id, name)}
               onTransfer={(userId) => transfer(workspace._id, userId)}
               onDelete={() =>
-                void deleteWorkspaceWithBackup(workspace._id, workspace.name)
+                setWorkspaceDeleteTarget({
+                  workspaceId: workspace._id,
+                  name: workspace.name,
+                })
               }
             />
           ))}
@@ -755,6 +841,7 @@ function PlatformAdminConsole() {
           onRestore={async (backupId, name, slug) =>
             restoreBackup({ backupId, name, slug })
           }
+          onResume={async (backupId) => retryBackupPreparation({ backupId })}
           onPermanentDelete={async (backupId, expectedName) =>
             permanentlyDeleteBackup({
               backupId,
@@ -764,6 +851,56 @@ function PlatformAdminConsole() {
           }
         />
       </div>
+      <AlertDialog
+        open={workspaceDeleteTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && !deletingWorkspace) {
+            setWorkspaceDeleteTarget(null);
+            setWorkspaceDeleteConfirmation("");
+          }
+        }}
+      >
+        <AlertDialogContent className="border-destructive/25 bg-card">
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Delete {workspaceDeleteTarget?.name}?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              The workspace URL and live data will be removed. Its data will be
+              preserved in a restorable backup while preparation completes. Type
+              the workspace name below to confirm.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <input
+            autoComplete="off"
+            value={workspaceDeleteConfirmation}
+            onChange={(event) =>
+              setWorkspaceDeleteConfirmation(event.target.value)
+            }
+            aria-label="Type workspace name to confirm deletion"
+            placeholder={workspaceDeleteTarget?.name}
+            className="w-full rounded-md border border-border bg-secondary px-3 py-2 text-sm outline-none focus:border-primary"
+          />
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deletingWorkspace}>
+              Cancel
+            </AlertDialogCancel>
+            <button
+              type="button"
+              onClick={() => void confirmWorkspaceDeletion()}
+              disabled={
+                !workspaceDeleteTarget ||
+                workspaceDeleteConfirmation.trim() !==
+                  workspaceDeleteTarget.name ||
+                deletingWorkspace
+              }
+              className="inline-flex items-center justify-center rounded-md bg-destructive px-4 py-2 text-sm font-medium text-destructive-foreground transition-colors hover:bg-destructive/90 disabled:pointer-events-none disabled:opacity-50"
+            >
+              {deletingWorkspace ? "Deleting..." : "Delete and prepare backup"}
+            </button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </main>
   );
 }
@@ -817,21 +954,30 @@ function WorkspaceCard({
   const [extendingTrial, setExtendingTrial] = useState(false);
   const details = useQuery(
     api.workspaces.getWorkspaceManagementDetails,
-    detailsOpen && !workspace.isDefault ? { workspaceId: workspace._id } : "skip",
+    detailsOpen && !workspace.isDefault
+      ? { workspaceId: workspace._id }
+      : "skip",
   );
 
   useEffect(() => setName(workspace.name), [workspace.name]);
 
   const submitName = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (onRename && await onRename(name)) setEditingName(false);
+    if (onRename && (await onRename(name))) setEditingName(false);
   };
 
   const transferOwner = async () => {
     if (!selectedOwner || !onTransfer) return;
-    const member = details?.members.find((candidate) => candidate.userId === selectedOwner);
+    const member = details?.members.find(
+      (candidate) => candidate.userId === selectedOwner,
+    );
     if (!member) return;
-    if (!window.confirm(`Transfer ownership of "${workspace.name}" to ${member.name ?? member.email ?? "this member"}?`)) return;
+    if (
+      !window.confirm(
+        `Transfer ownership of "${workspace.name}" to ${member.name ?? member.email ?? "this member"}?`,
+      )
+    )
+      return;
     if (await onTransfer(member.userId)) setSelectedOwner("");
   };
 
@@ -856,12 +1002,17 @@ function WorkspaceCard({
         <div className="min-w-[180px] flex-1">
           <p className="font-bold">{workspace.name}</p>
           <p className="text-xs text-muted-foreground">
-            {workspace.isDefault ? "PD STORES · root storefront" : `/store/${workspace.slug}`}
+            {workspace.isDefault
+              ? "PD STORES · root storefront"
+              : `/store/${workspace.slug}`}
           </p>
           {!workspace.isDefault && (
             <p className="mt-1 text-xs text-muted-foreground">
-              Requested by {workspace.requesterName ?? workspace.requesterEmail ?? "Unknown"}
-              {workspace.requesterName && workspace.requesterEmail ? ` · ${workspace.requesterEmail}` : ""}
+              Requested by{" "}
+              {workspace.requesterName ?? workspace.requesterEmail ?? "Unknown"}
+              {workspace.requesterName && workspace.requesterEmail
+                ? ` · ${workspace.requesterEmail}`
+                : ""}
             </p>
           )}
         </div>
@@ -894,17 +1045,29 @@ function WorkspaceCard({
       {!workspace.isDefault && (
         <div className="flex flex-wrap gap-2 border-t border-border/50 bg-secondary/10 p-5">
           {onApprove && (
-            <button type="button" onClick={onApprove} className="inline-flex items-center gap-1 rounded-sm border border-primary/30 px-3 py-2 text-xs uppercase tracking-wider text-primary">
+            <button
+              type="button"
+              onClick={onApprove}
+              className="inline-flex items-center gap-1 rounded-sm border border-primary/30 px-3 py-2 text-xs uppercase tracking-wider text-primary"
+            >
               <Check className="h-3.5 w-3.5" /> Approve
             </button>
           )}
           {onReject && (
-            <button type="button" onClick={onReject} className="inline-flex items-center gap-1 rounded-sm border border-destructive/30 px-3 py-2 text-xs uppercase tracking-wider text-destructive">
+            <button
+              type="button"
+              onClick={onReject}
+              className="inline-flex items-center gap-1 rounded-sm border border-destructive/30 px-3 py-2 text-xs uppercase tracking-wider text-destructive"
+            >
               <X className="h-3.5 w-3.5" /> Decline
             </button>
           )}
           {workspace.status === "active" && onSuspend && (
-            <button type="button" onClick={onSuspend} className="rounded-sm border border-destructive/30 px-3 py-2 text-xs uppercase tracking-wider text-destructive">
+            <button
+              type="button"
+              onClick={onSuspend}
+              className="rounded-sm border border-destructive/30 px-3 py-2 text-xs uppercase tracking-wider text-destructive"
+            >
               Suspend
             </button>
           )}
@@ -935,16 +1098,15 @@ function WorkspaceCard({
                 </button>
               </form>
             )}
-          {workspace.status === "rejected" &&
-            onActivate && (
-              <button
-                type="button"
-                onClick={onActivate}
-                className="rounded-sm border border-primary/30 px-3 py-2 text-xs uppercase tracking-wider text-primary"
-              >
-                Activate
-              </button>
-            )}
+          {workspace.status === "rejected" && onActivate && (
+            <button
+              type="button"
+              onClick={onActivate}
+              className="rounded-sm border border-primary/30 px-3 py-2 text-xs uppercase tracking-wider text-primary"
+            >
+              Activate
+            </button>
+          )}
           {(workspace.status === "suspended" ||
             workspace.status === "archived") &&
             onReactivate && (
@@ -957,12 +1119,20 @@ function WorkspaceCard({
               </button>
             )}
           {workspace.status === "archived" && onRestore && (
-            <button type="button" onClick={onRestore} className="inline-flex items-center gap-1 rounded-sm border border-primary/30 px-3 py-2 text-xs uppercase tracking-wider text-primary">
+            <button
+              type="button"
+              onClick={onRestore}
+              className="inline-flex items-center gap-1 rounded-sm border border-primary/30 px-3 py-2 text-xs uppercase tracking-wider text-primary"
+            >
               <RotateCcw className="h-3.5 w-3.5" /> Restore
             </button>
           )}
           {workspace.status !== "archived" && onArchive && (
-            <button type="button" onClick={onArchive} className="inline-flex items-center gap-1 rounded-sm border border-destructive/30 px-3 py-2 text-xs uppercase tracking-wider text-destructive">
+            <button
+              type="button"
+              onClick={onArchive}
+              className="inline-flex items-center gap-1 rounded-sm border border-destructive/30 px-3 py-2 text-xs uppercase tracking-wider text-destructive"
+            >
               <Archive className="h-3.5 w-3.5" /> Archive
             </button>
           )}
@@ -991,12 +1161,17 @@ function WorkspaceCard({
             className="inline-flex items-center gap-1 rounded-sm border border-border px-3 py-2 text-xs uppercase tracking-wider text-muted-foreground hover:text-primary"
           >
             <History className="h-3.5 w-3.5" /> History & team
-            <ChevronDown className={`h-3.5 w-3.5 transition-transform ${detailsOpen ? "rotate-180" : ""}`} />
+            <ChevronDown
+              className={`h-3.5 w-3.5 transition-transform ${detailsOpen ? "rotate-180" : ""}`}
+            />
           </button>
         </div>
       )}
       {!workspace.isDefault && editingName && onRename && (
-        <form onSubmit={(event) => void submitName(event)} className="flex w-full gap-2">
+        <form
+          onSubmit={(event) => void submitName(event)}
+          className="flex w-full gap-2"
+        >
           <input
             aria-label="Workspace display name"
             required
@@ -1006,7 +1181,10 @@ function WorkspaceCard({
             onChange={(event) => setName(event.target.value)}
             className="min-w-0 flex-1 rounded-sm border border-border bg-secondary px-3 py-2 text-sm"
           />
-          <button type="submit" className="rounded-sm border border-primary/30 px-3 py-2 text-xs uppercase text-primary">
+          <button
+            type="submit"
+            className="rounded-sm border border-primary/30 px-3 py-2 text-xs uppercase text-primary"
+          >
             Save name
           </button>
         </form>
@@ -1014,23 +1192,37 @@ function WorkspaceCard({
       {!workspace.isDefault && detailsOpen && (
         <div className="w-full border-t border-border pt-4">
           {details === undefined ? (
-            <p className="text-sm text-muted-foreground">Loading management details...</p>
+            <p className="text-sm text-muted-foreground">
+              Loading management details...
+            </p>
           ) : !details ? (
-            <p className="text-sm text-muted-foreground">Management details are unavailable.</p>
+            <p className="text-sm text-muted-foreground">
+              Management details are unavailable.
+            </p>
           ) : (
             <div className="grid gap-6 lg:grid-cols-2">
               <section className="space-y-3">
                 <h3 className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest">
-                  <UserRoundCog className="h-4 w-4 text-primary" /> Team and ownership
+                  <UserRoundCog className="h-4 w-4 text-primary" /> Team and
+                  ownership
                 </h3>
                 <div className="space-y-2">
                   {details.members.map((member) => (
-                    <div key={member.userId} className="rounded-sm border border-border p-3 text-sm">
+                    <div
+                      key={member.userId}
+                      className="rounded-sm border border-border p-3 text-sm"
+                    >
                       <p className="font-semibold">
                         {member.name ?? member.email ?? "Workspace member"}
-                        {member.isOwner && <span className="ml-2 text-xs text-primary">Owner</span>}
+                        {member.isOwner && (
+                          <span className="ml-2 text-xs text-primary">
+                            Owner
+                          </span>
+                        )}
                       </p>
-                      <p className="text-xs text-muted-foreground">{member.email ?? "No email"} · {member.role}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {member.email ?? "No email"} · {member.role}
+                      </p>
                     </div>
                   ))}
                 </div>
@@ -1042,12 +1234,16 @@ function WorkspaceCard({
                       onChange={(event) => setSelectedOwner(event.target.value)}
                       className="min-w-0 flex-1 rounded-sm border border-border bg-secondary px-3 py-2 text-sm"
                     >
-                      <option value="">Transfer ownership to a member...</option>
-                      {details.members.filter((member) => !member.isOwner).map((member) => (
-                        <option key={member.userId} value={member.userId}>
-                          {member.name ?? member.email ?? member.userId}
-                        </option>
-                      ))}
+                      <option value="">
+                        Transfer ownership to a member...
+                      </option>
+                      {details.members
+                        .filter((member) => !member.isOwner)
+                        .map((member) => (
+                          <option key={member.userId} value={member.userId}>
+                            {member.name ?? member.email ?? member.userId}
+                          </option>
+                        ))}
                     </select>
                     <button
                       type="button"
@@ -1061,16 +1257,24 @@ function WorkspaceCard({
                 )}
               </section>
               <section className="space-y-3">
-                <h3 className="text-xs font-bold uppercase tracking-widest">Management history</h3>
+                <h3 className="text-xs font-bold uppercase tracking-widest">
+                  Management history
+                </h3>
                 {details.history.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">No management activity recorded yet.</p>
+                  <p className="text-sm text-muted-foreground">
+                    No management activity recorded yet.
+                  </p>
                 ) : (
                   <ol className="max-h-80 space-y-3 overflow-y-auto">
                     {details.history.map((entry, index) => (
-                      <li key={`${entry.createdAt}-${index}`} className="border-l border-primary/30 pl-3">
+                      <li
+                        key={`${entry.createdAt}-${index}`}
+                        className="border-l border-primary/30 pl-3"
+                      >
                         <p className="text-sm">{entry.summary}</p>
                         <p className="mt-1 text-xs text-muted-foreground">
-                          {entry.actorName} · {entry.actorEmail} · {new Date(entry.createdAt).toLocaleString()}
+                          {entry.actorName} · {entry.actorEmail} ·{" "}
+                          {new Date(entry.createdAt).toLocaleString()}
                         </p>
                       </li>
                     ))}
@@ -1094,7 +1298,9 @@ export default function PlatformAdminPage() {
       <Unauthenticated>
         <div className="min-h-screen flex items-center justify-center px-4">
           <GlassCard className="max-w-lg p-8 text-center space-y-4">
-            <h1 className="text-2xl font-black uppercase">Platform owner sign-in</h1>
+            <h1 className="text-2xl font-black uppercase">
+              Platform owner sign-in
+            </h1>
             <SignInButton className="mx-auto" />
           </GlassCard>
         </div>
