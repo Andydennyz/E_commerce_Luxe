@@ -105,6 +105,26 @@ export default defineSchema({
     createdAt: v.number(),
   }).index("by_workspace_and_createdAt", ["workspaceId", "createdAt"]),
 
+  platformClientErrors: defineTable({
+  source: v.union(
+    v.literal("window_error"),
+    v.literal("unhandled_rejection"),
+    v.literal("react_error"),
+  ),
+  message: v.string(),
+  stack: v.optional(v.string()),
+  route: v.string(),
+  userAgent: v.optional(v.string()),
+  actorUserId: v.id("users"),
+  actorEmail: v.optional(v.string()),
+  createdAt: v.number(),
+  status: v.union(v.literal("open"), v.literal("resolved")),
+  resolvedAt: v.optional(v.number()),
+  resolvedBy: v.optional(v.id("users")),
+  })
+  .index("by_created_at", ["createdAt"])
+  .index("by_user_and_created_at", ["actorUserId", "createdAt"]),
+
   categories: defineTable({
     workspaceId: v.optional(v.id("workspaces")),
     name: v.string(),

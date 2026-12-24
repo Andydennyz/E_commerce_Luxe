@@ -22,6 +22,7 @@ import type * as mpesa_mutations from "../mpesa_mutations.js";
 import type * as orders from "../orders.js";
 import type * as paystack from "../paystack.js";
 import type * as paystack_mutations from "../paystack_mutations.js";
+import type * as platformDiagnostics from "../platformDiagnostics.js";
 import type * as products from "../products.js";
 import type * as referrals from "../referrals.js";
 import type * as reviews from "../reviews.js";
@@ -54,6 +55,7 @@ declare const fullApi: ApiFromModules<{
   orders: typeof orders;
   paystack: typeof paystack;
   paystack_mutations: typeof paystack_mutations;
+  platformDiagnostics: typeof platformDiagnostics;
   products: typeof products;
   referrals: typeof referrals;
   reviews: typeof reviews;

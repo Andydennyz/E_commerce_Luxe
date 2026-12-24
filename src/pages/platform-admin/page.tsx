@@ -28,6 +28,7 @@ import {
 import { api } from "@/convex/_generated/api.js";
 import type { Id } from "@/convex/_generated/dataModel.d.ts";
 import GlassCard from "@/components/glass-card.tsx";
+import PlatformDiagnosticLogs from "@/components/platform-diagnostic-logs.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { SignInButton } from "@/components/ui/signin.tsx";
 
@@ -678,6 +679,8 @@ function PlatformAdminConsole() {
         />
 
         <StorefrontSyncPanel />
+
+        <PlatformDiagnosticLogs />
 
         <section className="space-y-4">
           <div className="flex flex-wrap items-end justify-between gap-3">

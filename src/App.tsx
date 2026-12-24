@@ -4,6 +4,7 @@ import AuthCallback from "./pages/auth/Callback.tsx";
 import Index from "./pages/Index.tsx";
 import NotFound from "./pages/NotFound.tsx";
 import AppLayout from "./components/app-layout.tsx";
+import ClientDiagnosticsCapture from "./components/client-diagnostics-capture.tsx";
 import { lazy, Suspense } from "react";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 
@@ -74,23 +75,25 @@ export default function App() {
   return (
     <DefaultProviders>
       <BrowserRouter>
-        <Routes>
-          <Route path="/auth/callback" element={<AuthCallback />} />
-          <Route
-            path="/platform-admin"
-            element={<Suspense fallback={<PageLoader />}><PlatformAdminPage /></Suspense>}
-          />
-          <Route
-            path="/workspace-invite/:token"
-            element={<Suspense fallback={<PageLoader />}><WorkspaceInvitePage /></Suspense>}
-          />
-          <Route
-            path="/store/:workspaceSlug/status"
-            element={<Suspense fallback={<PageLoader />}><WorkspaceStatusPage /></Suspense>}
-          />
-          <Route path="/store/:workspaceSlug/*" element={<StoreRoutes />} />
-          <Route path="/*" element={<StoreRoutes />} />
-        </Routes>
+        <ClientDiagnosticsCapture>
+          <Routes>
+            <Route path="/auth/callback" element={<AuthCallback />} />
+            <Route
+              path="/platform-admin"
+              element={<Suspense fallback={<PageLoader />}><PlatformAdminPage /></Suspense>}
+            />
+            <Route
+              path="/workspace-invite/:token"
+              element={<Suspense fallback={<PageLoader />}><WorkspaceInvitePage /></Suspense>}
+            />
+            <Route
+              path="/store/:workspaceSlug/status"
+              element={<Suspense fallback={<PageLoader />}><WorkspaceStatusPage /></Suspense>}
+            />
+            <Route path="/store/:workspaceSlug/*" element={<StoreRoutes />} />
+            <Route path="/*" element={<StoreRoutes />} />
+          </Routes>
+        </ClientDiagnosticsCapture>
       </BrowserRouter>
     </DefaultProviders>
   );

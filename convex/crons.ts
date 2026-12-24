@@ -10,4 +10,11 @@ crons.interval(
   {},
 );
 
+crons.interval(
+  "prune old client diagnostics",
+  { hours: 24 },
+  internal.platformDiagnostics.cleanupOldClientErrors,
+  {},
+);
+
 export default crons;
