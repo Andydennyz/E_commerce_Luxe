@@ -54,6 +54,137 @@ function isWorkspaceTable(value: string): value is WorkspaceTable {
   return (WORKSPACE_TABLES as readonly string[]).includes(value);
 }
 
+function getWorkspaceDeleteBatch(
+  ctx: MutationCtx,
+  tableName: WorkspaceTable,
+  workspaceId: Id<"workspaces">,
+) {
+  switch (tableName) {
+    case "workspaceMemberships":
+      return ctx.db
+        .query("workspaceMemberships")
+        .withIndex("by_workspace", (q) => q.eq("workspaceId", workspaceId))
+        .take(WORKSPACE_DELETE_BATCH_SIZE);
+    case "workspaceInvitations":
+      return ctx.db
+        .query("workspaceInvitations")
+        .withIndex("by_workspace", (q) => q.eq("workspaceId", workspaceId))
+        .take(WORKSPACE_DELETE_BATCH_SIZE);
+    case "workspaceAuditLog":
+      return ctx.db
+        .query("workspaceAuditLog")
+        .withIndex("by_workspace_and_createdAt", (q) =>
+          q.eq("workspaceId", workspaceId),
+        )
+        .take(WORKSPACE_DELETE_BATCH_SIZE);
+    case "categories":
+      return ctx.db
+        .query("categories")
+        .withIndex("by_workspace", (q) => q.eq("workspaceId", workspaceId))
+        .take(WORKSPACE_DELETE_BATCH_SIZE);
+    case "products":
+      return ctx.db
+        .query("products")
+        .withIndex("by_workspace", (q) => q.eq("workspaceId", workspaceId))
+        .take(WORKSPACE_DELETE_BATCH_SIZE);
+    case "reviews":
+      return ctx.db
+        .query("reviews")
+        .withIndex("by_workspace", (q) => q.eq("workspaceId", workspaceId))
+        .take(WORKSPACE_DELETE_BATCH_SIZE);
+    case "wishlist":
+      return ctx.db
+        .query("wishlist")
+        .withIndex("by_workspace_and_user", (q) =>
+          q.eq("workspaceId", workspaceId),
+        )
+        .take(WORKSPACE_DELETE_BATCH_SIZE);
+    case "userActivity":
+      return ctx.db
+        .query("userActivity")
+        .withIndex("by_workspace_and_user", (q) =>
+          q.eq("workspaceId", workspaceId),
+        )
+        .take(WORKSPACE_DELETE_BATCH_SIZE);
+    case "coupons":
+      return ctx.db
+        .query("coupons")
+        .withIndex("by_workspace_and_code", (q) =>
+          q.eq("workspaceId", workspaceId),
+        )
+        .take(WORKSPACE_DELETE_BATCH_SIZE);
+    case "referralCodes":
+      return ctx.db
+        .query("referralCodes")
+        .withIndex("by_workspace_and_user", (q) =>
+          q.eq("workspaceId", workspaceId),
+        )
+        .take(WORKSPACE_DELETE_BATCH_SIZE);
+    case "orders":
+      return ctx.db
+        .query("orders")
+        .withIndex("by_workspace", (q) => q.eq("workspaceId", workspaceId))
+        .take(WORKSPACE_DELETE_BATCH_SIZE);
+    case "referralRedemptions":
+      return ctx.db
+        .query("referralRedemptions")
+        .withIndex("by_workspace", (q) => q.eq("workspaceId", workspaceId))
+        .take(WORKSPACE_DELETE_BATCH_SIZE);
+    case "orderItems":
+      return ctx.db
+        .query("orderItems")
+        .withIndex("by_workspace", (q) => q.eq("workspaceId", workspaceId))
+        .take(WORKSPACE_DELETE_BATCH_SIZE);
+    case "cartItems":
+      return ctx.db
+        .query("cartItems")
+        .withIndex("by_workspace_and_user", (q) =>
+          q.eq("workspaceId", workspaceId),
+        )
+        .take(WORKSPACE_DELETE_BATCH_SIZE);
+    case "lookbookVideos":
+      return ctx.db
+        .query("lookbookVideos")
+        .withIndex("by_workspace", (q) => q.eq("workspaceId", workspaceId))
+        .take(WORKSPACE_DELETE_BATCH_SIZE);
+    case "aboutContent":
+      return ctx.db
+        .query("aboutContent")
+        .withIndex("by_workspace_and_key", (q) =>
+          q.eq("workspaceId", workspaceId),
+        )
+        .take(WORKSPACE_DELETE_BATCH_SIZE);
+    case "aboutTeamMembers":
+      return ctx.db
+        .query("aboutTeamMembers")
+        .withIndex("by_workspace_and_order", (q) =>
+          q.eq("workspaceId", workspaceId),
+        )
+        .take(WORKSPACE_DELETE_BATCH_SIZE);
+    case "aboutTeamState":
+      return ctx.db
+        .query("aboutTeamState")
+        .withIndex("by_workspace_and_key", (q) =>
+          q.eq("workspaceId", workspaceId),
+        )
+        .take(WORKSPACE_DELETE_BATCH_SIZE);
+    case "aboutSocialLinks":
+      return ctx.db
+        .query("aboutSocialLinks")
+        .withIndex("by_workspace_and_order", (q) =>
+          q.eq("workspaceId", workspaceId),
+        )
+        .take(WORKSPACE_DELETE_BATCH_SIZE);
+    case "messages":
+      return ctx.db
+        .query("messages")
+        .withIndex("by_workspace_and_user", (q) =>
+          q.eq("workspaceId", workspaceId),
+        )
+        .take(WORKSPACE_DELETE_BATCH_SIZE);
+  }
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -926,27 +1057,11 @@ export const continueWorkspaceDelete = internalMutation({
       }
 
       const tableName = WORKSPACE_TABLES[args.tableIndex];
-      const documents =
-        tableName === "workspaceAuditLog"
-          ? await ctx.db
-              .query("workspaceAuditLog")
-              .withIndex("by_workspace_and_createdAt", (q) =>
-                q.eq("workspaceId", args.workspaceId),
-              )
-              .take(WORKSPACE_DELETE_BATCH_SIZE)
-          : tableName === "messages"
-            ? await ctx.db
-                .query("messages")
-                .withIndex("by_workspace_and_user", (q) =>
-                  q.eq("workspaceId", args.workspaceId),
-                )
-                .take(WORKSPACE_DELETE_BATCH_SIZE)
-            : await ctx.db
-                .query(tableName as "categories")
-                .withIndex("by_workspace", (q) =>
-                  q.eq("workspaceId", args.workspaceId),
-                )
-                .take(WORKSPACE_DELETE_BATCH_SIZE);
+      const documents = await getWorkspaceDeleteBatch(
+        ctx,
+        tableName,
+        args.workspaceId,
+      );
 
       let sequence = await ctx.db
         .query("workspaceBackupItems")
