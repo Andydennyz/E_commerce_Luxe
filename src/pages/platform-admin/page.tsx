@@ -167,28 +167,41 @@ function WorkspaceBackupsPanel({
   const [workingId, setWorkingId] = useState<Id<"workspaceBackups"> | null>(
     null,
   );
+  const [restoreTarget, setRestoreTarget] = useState<{
+    backupId: Id<"workspaceBackups">;
+    originalName: string;
+  } | null>(null);
+  const [restoreName, setRestoreName] = useState("");
+  const [restoreSlug, setRestoreSlug] = useState("");
+  const [permanentDeleteTarget, setPermanentDeleteTarget] = useState<{
+    backupId: Id<"workspaceBackups">;
+    originalName: string;
+  } | null>(null);
+  const [permanentDeleteConfirmation, setPermanentDeleteConfirmation] =
+    useState("");
 
-  const restore = async (
+  const restore = (
     backupId: Id<"workspaceBackups">,
     originalName: string,
     originalSlug: string,
   ) => {
-    const name =
-      window.prompt(
-        `Restore "${originalName}" with a new name.`,
-        `${originalName} Restored`,
-      ) ?? "";
-    if (!name.trim()) return;
-    const slug =
-      window.prompt(
-        "Enter a new workspace URL slug.",
-        `${originalSlug}-restored`,
-      ) ?? "";
-    if (!slug.trim()) return;
-    setWorkingId(backupId);
+    setRestoreTarget({ backupId, originalName });
+    setRestoreName(`${originalName} Restored`);
+    setRestoreSlug(`${originalSlug}-restored`);
+  };
+
+  const confirmRestore = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const target = restoreTarget;
+    if (!target || !restoreName.trim() || !restoreSlug.trim()) return;
+
+    const name = restoreName.trim();
+    const slug = restoreSlug.trim();
+    setWorkingId(target.backupId);
     try {
-      await onRestore(backupId, name, slug);
+      await onRestore(target.backupId, name, slug);
       toast.success("Workspace restored from backup");
+      setRestoreTarget(null);
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : "Unable to restore workspace",
@@ -198,35 +211,29 @@ function WorkspaceBackupsPanel({
     }
   };
 
-  const permanentlyDelete = async (
+  const permanentlyDelete = (
     backupId: Id<"workspaceBackups">,
     originalName: string,
   ) => {
-    if (
-      !window.confirm(
-        `Permanently delete the backup for "${originalName}"? This cannot be undone.`,
-      )
-    ) {
+    setPermanentDeleteTarget({ backupId, originalName });
+    setPermanentDeleteConfirmation("");
+  };
+
+  const confirmPermanentDelete = async (
+    event: React.FormEvent<HTMLFormElement>,
+  ) => {
+    event.preventDefault();
+    const target = permanentDeleteTarget;
+    if (!target || permanentDeleteConfirmation.trim() !== target.originalName) {
       return;
     }
-    const typedName = window.prompt(
-      `Type "${originalName}" exactly to confirm permanent deletion.`,
-    );
-    if (typedName !== originalName) {
-      toast.error("Workspace name did not match");
-      return;
-    }
-    if (
-      !window.confirm(
-        "Final confirmation: the backup will be permanently erased.",
-      )
-    ) {
-      return;
-    }
-    setWorkingId(backupId);
+
+    setWorkingId(target.backupId);
     try {
-      await onPermanentDelete(backupId, originalName);
+      await onPermanentDelete(target.backupId, target.originalName);
       toast.success("Backup permanently deleted");
+      setPermanentDeleteTarget(null);
+      setPermanentDeleteConfirmation("");
     } catch (error) {
       toast.error(
         error instanceof Error
@@ -315,7 +322,7 @@ function WorkspaceBackupsPanel({
                   <button
                     type="button"
                     onClick={() =>
-                      void restore(
+                      restore(
                         backup._id,
                         backup.originalName,
                         backup.originalSlug,
@@ -342,6 +349,148 @@ function WorkspaceBackupsPanel({
           </GlassCard>
         ))
       )}
+      <AlertDialog
+        open={restoreTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && workingId === null) {
+            setRestoreTarget(null);
+          }
+        }}
+      >
+        <AlertDialogContent className="border-primary/25 bg-card">
+          <form onSubmit={confirmRestore} className="space-y-4">
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                Restore {restoreTarget?.originalName}?
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                Choose a name and URL for the restored workspace.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <label className="block space-y-2 text-sm font-medium">
+              Workspace name
+              <input
+                autoComplete="off"
+                required
+                maxLength={60}
+                value={restoreName}
+                onChange={(event) => setRestoreName(event.target.value)}
+                className="w-full rounded-md border border-border bg-secondary px-3 py-2 text-sm outline-none focus:border-primary"
+              />
+            </label>
+            <label className="block space-y-2 text-sm font-medium">
+              Workspace URL slug
+              <input
+                autoComplete="off"
+                required
+                value={restoreSlug}
+                onChange={(event) => setRestoreSlug(event.target.value)}
+                className="w-full rounded-md border border-border bg-secondary px-3 py-2 text-sm outline-none focus:border-primary"
+              />
+            </label>
+            <AlertDialogFooter>
+              <AlertDialogCancel type="button" disabled={workingId !== null}>
+                Cancel
+              </AlertDialogCancel>
+              <button
+                type="submit"
+                disabled={
+                  !restoreName.trim() ||
+                  !restoreSlug.trim() ||
+                  workingId !== null
+                }
+                className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:pointer-events-none disabled:opacity-50"
+              >
+                {workingId === restoreTarget?.backupId
+                  ? "Restoring..."
+                  : "Restore workspace"}
+              </button>
+            </AlertDialogFooter>
+          </form>
+        </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog
+        open={permanentDeleteTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && workingId === null) {
+            setPermanentDeleteTarget(null);
+            setPermanentDeleteConfirmation("");
+          }
+        }}
+      >
+        <AlertDialogContent className="border-destructive/25 bg-card">
+          <form onSubmit={confirmPermanentDelete} className="space-y-4">
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                Permanently delete this backup?
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                This cannot be undone. The saved workspace data will be erased.
+                Copy the exact name below and paste it to confirm.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <div className="space-y-2">
+              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Exact workspace name
+              </span>
+              <div className="flex items-center gap-2 rounded-md border border-border bg-secondary/60 p-2">
+                <code className="min-w-0 flex-1 break-all text-sm font-medium">
+                  {permanentDeleteTarget?.originalName}
+                </code>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (permanentDeleteTarget) {
+                      try {
+                        await navigator.clipboard.writeText(
+                          permanentDeleteTarget.originalName,
+                        );
+                        toast.success("Workspace name copied");
+                      } catch {
+                        toast.error("Unable to copy the workspace name");
+                      }
+                    }
+                  }}
+                  aria-label="Copy exact workspace name"
+                  className="inline-flex shrink-0 items-center gap-1 rounded border border-border px-2 py-1.5 text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary"
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                  Copy
+                </button>
+              </div>
+            </div>
+            <input
+              autoComplete="off"
+              value={permanentDeleteConfirmation}
+              onChange={(event) =>
+                setPermanentDeleteConfirmation(event.target.value)
+              }
+              aria-label="Type workspace name to confirm permanent backup deletion"
+              placeholder="Paste the workspace name here"
+              className="w-full rounded-md border border-border bg-secondary px-3 py-2 text-sm outline-none focus:border-primary"
+            />
+            <AlertDialogFooter>
+              <AlertDialogCancel type="button" disabled={workingId !== null}>
+                Cancel
+              </AlertDialogCancel>
+              <button
+                type="submit"
+                disabled={
+                  !permanentDeleteTarget ||
+                  permanentDeleteConfirmation.trim() !==
+                    permanentDeleteTarget.originalName ||
+                  workingId !== null
+                }
+                className="inline-flex items-center justify-center rounded-md bg-destructive px-4 py-2 text-sm font-medium text-destructive-foreground transition-colors hover:bg-destructive/90 disabled:pointer-events-none disabled:opacity-50"
+              >
+                {workingId === permanentDeleteTarget?.backupId
+                  ? "Deleting..."
+                  : "Permanently delete"}
+              </button>
+            </AlertDialogFooter>
+          </form>
+        </AlertDialogContent>
+      </AlertDialog>
     </section>
   );
 }
@@ -871,6 +1020,36 @@ function PlatformAdminConsole() {
               the workspace name below to confirm.
             </AlertDialogDescription>
           </AlertDialogHeader>
+          <div className="space-y-2">
+            <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              Exact workspace name
+            </span>
+            <div className="flex items-center gap-2 rounded-md border border-border bg-secondary/60 p-2">
+              <code className="min-w-0 flex-1 break-all text-sm font-medium">
+                {workspaceDeleteTarget?.name}
+              </code>
+              <button
+                type="button"
+                onClick={async () => {
+                  if (workspaceDeleteTarget) {
+                    try {
+                      await navigator.clipboard.writeText(
+                        workspaceDeleteTarget.name,
+                      );
+                      toast.success("Workspace name copied");
+                    } catch {
+                      toast.error("Unable to copy the workspace name");
+                    }
+                  }
+                }}
+                aria-label="Copy exact workspace name"
+                className="inline-flex shrink-0 items-center gap-1 rounded border border-border px-2 py-1.5 text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                Copy
+              </button>
+            </div>
+          </div>
           <input
             autoComplete="off"
             value={workspaceDeleteConfirmation}
@@ -878,7 +1057,7 @@ function PlatformAdminConsole() {
               setWorkspaceDeleteConfirmation(event.target.value)
             }
             aria-label="Type workspace name to confirm deletion"
-            placeholder={workspaceDeleteTarget?.name}
+            placeholder="Paste the workspace name here"
             className="w-full rounded-md border border-border bg-secondary px-3 py-2 text-sm outline-none focus:border-primary"
           />
           <AlertDialogFooter>
