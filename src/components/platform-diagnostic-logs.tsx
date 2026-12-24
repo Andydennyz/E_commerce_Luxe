@@ -20,6 +20,7 @@ const sourceLabels = {
   window_error: "Browser error",
   unhandled_rejection: "Unhandled promise",
   react_error: "React render error",
+  user_report: "User-reported problem",
 } as const;
 
 export default function PlatformDiagnosticLogs() {
@@ -97,9 +98,9 @@ export default function PlatformDiagnosticLogs() {
             Diagnostics &amp; client errors
           </h2>
           <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-            Recent browser exceptions, unhandled promises, and React render
-            failures from signed-in visitors. Keeps the latest 100 logs; records
-            expire after 30 days.
+            Browser exceptions, unhandled promises, React render failures, and
+            reports from signed-in or anonymous visitors. Keeps the latest 100
+            logs; records expire after 30 days.
           </p>
         </div>
         <div className="flex gap-2 text-xs">
@@ -192,7 +193,7 @@ export default function PlatformDiagnosticLogs() {
                       <p className="mt-1 text-xs text-muted-foreground">
                         {new Date(log.createdAt).toLocaleString()}
                         {" · "}
-                        {log.actorEmail ?? "Signed-in visitor"}
+                        {log.actorEmail ?? "Anonymous visitor"}
                       </p>
                     </div>
                   </div>

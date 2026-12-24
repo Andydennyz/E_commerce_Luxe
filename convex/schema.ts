@@ -106,20 +106,28 @@ export default defineSchema({
       v.literal("window_error"),
       v.literal("unhandled_rejection"),
       v.literal("react_error"),
+      v.literal("user_report"),
     ),
     message: v.string(),
     stack: v.optional(v.string()),
     route: v.string(),
     userAgent: v.optional(v.string()),
-    actorUserId: v.id("users"),
+    actorUserId: v.optional(v.id("users")),
     actorEmail: v.optional(v.string()),
+    clientId: v.optional(v.string()),
     createdAt: v.number(),
     status: v.union(v.literal("open"), v.literal("resolved")),
     resolvedAt: v.optional(v.number()),
     resolvedBy: v.optional(v.id("users")),
   })
     .index("by_created_at", ["createdAt"])
-    .index("by_user_and_created_at", ["actorUserId", "createdAt"]),
+    .index("by_user_and_created_at", ["actorUserId", "createdAt"])
+    .index("by_client_id_and_created_at", ["clientId", "createdAt"])
+    .index("by_client_id_and_source_and_created_at", [
+      "clientId",
+      "source",
+      "createdAt",
+    ]),
 
   categories: defineTable({
     workspaceId: v.optional(v.id("workspaces")),

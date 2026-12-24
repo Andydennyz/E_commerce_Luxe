@@ -8,7 +8,30 @@ const clientErrorSource = v.union(
   v.literal("window_error"),
   v.literal("unhandled_rejection"),
   v.literal("react_error"),
+  v.literal("user_report"),
 );
+const automaticClientErrorSource = v.union(
+  v.literal("window_error"),
+  v.literal("unhandled_rejection"),
+  v.literal("react_error"),
+);
+const submissionResult = v.union(v.literal("sent"), v.literal("rate_limited"));
+
+function validateClientId(clientId: string) {
+  const normalized = clientId.trim();
+  if (normalized.length < 16 || normalized.length > 80) {
+    throw new Error("Invalid client report identifier");
+  }
+  return normalized;
+}
+
+async function getReporterUser(ctx: MutationCtx, tokenIdentifier?: string) {
+  if (!tokenIdentifier) return null;
+  return await ctx.db
+    .query("users")
+    .withIndex("by_token", (q) => q.eq("tokenIdentifier", tokenIdentifier))
+    .unique();
+}
 
 async function getPlatformAdmin(ctx: MutationCtx | QueryCtx) {
   const identity = await ctx.auth.getUserIdentity();
@@ -24,33 +47,34 @@ async function getPlatformAdmin(ctx: MutationCtx | QueryCtx) {
 
 export const reportClientError = mutation({
   args: {
-    source: clientErrorSource,
+    source: automaticClientErrorSource,
     message: v.string(),
     stack: v.optional(v.string()),
     route: v.string(),
     userAgent: v.optional(v.string()),
+    clientId: v.string(),
   },
-  returns: v.null(),
+  returns: submissionResult,
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
-    if (!identity) return null;
-
-    const user = await ctx.db
-      .query("users")
-      .withIndex("by_token", (q) =>
-        q.eq("tokenIdentifier", identity.tokenIdentifier),
-      )
-      .unique();
-    if (!user) return null;
+    const user = await getReporterUser(ctx, identity?.tokenIdentifier);
+    const clientId = validateClientId(args.clientId);
 
     const now = Date.now();
-    const recentErrors = await ctx.db
-      .query("platformClientErrors")
-      .withIndex("by_user_and_created_at", (q) =>
-        q.eq("actorUserId", user._id).gte("createdAt", now - 60_000),
-      )
-      .take(20);
-    if (recentErrors.length >= 20) return null;
+    const recentErrors = user
+      ? await ctx.db
+          .query("platformClientErrors")
+          .withIndex("by_user_and_created_at", (q) =>
+            q.eq("actorUserId", user._id).gte("createdAt", now - 60_000),
+          )
+          .take(20)
+      : await ctx.db
+          .query("platformClientErrors")
+          .withIndex("by_client_id_and_created_at", (q) =>
+            q.eq("clientId", clientId).gte("createdAt", now - 60_000),
+          )
+          .take(20);
+    if (recentErrors.length >= 20) return "rate_limited";
 
     await ctx.db.insert("platformClientErrors", {
       source: args.source,
@@ -58,12 +82,68 @@ export const reportClientError = mutation({
       ...(args.stack ? { stack: args.stack.slice(0, 5000) } : {}),
       route: args.route.split("?")[0].slice(0, 300),
       ...(args.userAgent ? { userAgent: args.userAgent.slice(0, 500) } : {}),
-      actorUserId: user._id,
-      ...(identity.email ? { actorEmail: identity.email.slice(0, 254) } : {}),
+      ...(user ? { actorUserId: user._id } : {}),
+      ...(identity?.email ? { actorEmail: identity.email.slice(0, 254) } : {}),
+      clientId,
       createdAt: now,
       status: "open",
     });
-    return null;
+    return "sent";
+  },
+});
+
+export const submitClientProblemReport = mutation({
+  args: {
+    message: v.string(),
+    contactEmail: v.optional(v.string()),
+    route: v.string(),
+    userAgent: v.optional(v.string()),
+    clientId: v.string(),
+  },
+  returns: submissionResult,
+  handler: async (ctx, args) => {
+    const message = args.message.trim();
+    if (message.length < 5 || message.length > 2000) {
+      throw new Error("Describe the problem in 5 to 2,000 characters");
+    }
+
+    const contactEmail = args.contactEmail?.trim().toLowerCase();
+    if (
+      contactEmail &&
+      (contactEmail.length > 254 ||
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail))
+    ) {
+      throw new Error("Enter a valid contact email address");
+    }
+
+    const clientId = validateClientId(args.clientId);
+    const identity = await ctx.auth.getUserIdentity();
+    const user = await getReporterUser(ctx, identity?.tokenIdentifier);
+    const now = Date.now();
+    const recentReports = await ctx.db
+      .query("platformClientErrors")
+      .withIndex("by_client_id_and_source_and_created_at", (q) =>
+        q
+          .eq("clientId", clientId)
+          .eq("source", "user_report")
+          .gte("createdAt", now - 60 * 60 * 1000),
+      )
+      .take(5);
+    if (recentReports.length >= 5) return "rate_limited";
+
+    const actorEmail = (contactEmail ?? identity?.email)?.slice(0, 254);
+    await ctx.db.insert("platformClientErrors", {
+      source: "user_report",
+      message,
+      route: args.route.split("?")[0].slice(0, 300),
+      ...(args.userAgent ? { userAgent: args.userAgent.slice(0, 500) } : {}),
+      ...(user ? { actorUserId: user._id } : {}),
+      ...(actorEmail ? { actorEmail } : {}),
+      clientId,
+      createdAt: now,
+      status: "open",
+    });
+    return "sent";
   },
 });
 
