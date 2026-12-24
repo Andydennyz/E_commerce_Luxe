@@ -3,9 +3,13 @@ import { Authenticated, Unauthenticated, useMutation, useQuery } from "convex/re
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import {
+  Activity,
   Archive,
+  ArrowUpRight,
+  Building2,
   Check,
   ChevronDown,
+  Clock3,
   ExternalLink,
   History,
   Pencil,
@@ -249,8 +253,14 @@ function WorkspaceBackupsPanel({
                     Restored {new Date(backup.restoredAt).toLocaleString()}
                   </p>
                 )}
+                {backup.deletionStatus === "deleting" && (
+                  <p className="mt-2 inline-flex items-center gap-2 text-xs font-medium text-amber-300">
+                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-300" />
+                    Preparing secure backup...
+                  </p>
+                )}
               </div>
-              {!backup.restoredAt && (
+              {!backup.restoredAt && backup.deletionStatus === "complete" && (
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
@@ -590,22 +600,78 @@ function PlatformAdminConsole() {
 
   const requests = workspaces.filter((workspace) => workspace.status === "pending");
   const managedWorkspaces = workspaces.filter((workspace) => workspace.status !== "pending");
+  const activeCount = workspaces.filter(
+    (workspace) => workspace.status === "active",
+  ).length;
+  const pausedCount = workspaces.filter(
+    (workspace) =>
+      workspace.status === "suspended" || workspace.status === "archived",
+  ).length;
+  const metrics = [
+    { label: "Total workspaces", value: workspaces.length, icon: Building2 },
+    { label: "Live storefronts", value: activeCount, icon: Activity },
+    { label: "Awaiting review", value: requests.length, icon: Clock3 },
+    { label: "Paused / archived", value: pausedCount, icon: Archive },
+  ];
 
   return (
-    <main className="min-h-screen bg-background px-4 py-8 md:px-8">
-      <div className="mx-auto max-w-6xl space-y-8">
-        <header className="flex items-start gap-4 border-b border-border pb-6">
-          <div className="flex h-12 w-12 items-center justify-center rounded-sm border border-primary/30 bg-primary/10">
-            <Shield className="h-6 w-6 text-primary" />
-          </div>
-          <div>
-            <p className="text-xs uppercase tracking-[0.3em] text-primary">Luxe platform</p>
-            <h1 className="mt-1 text-2xl font-black uppercase md:text-3xl">Owner console</h1>
-            <p className="mt-2 text-sm text-muted-foreground">
-              Review client requests and manage workspace availability. This console is separate from PD STORES administration.
-            </p>
+    <main className="relative min-h-screen overflow-hidden bg-background px-4 py-8 md:px-8">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_left,rgba(168,85,247,0.12),transparent_42%),radial-gradient(ellipse_at_top_right,rgba(96,165,250,0.08),transparent_35%)]"
+      />
+      <div className="relative mx-auto max-w-[1440px] space-y-8">
+        <header className="relative overflow-hidden rounded-2xl border border-primary/20 bg-gradient-to-br from-card via-card/90 to-primary/5 p-6 shadow-[0_24px_80px_rgba(0,0,0,0.24)] md:p-8">
+          <div className="absolute -right-12 -top-20 h-56 w-56 rounded-full bg-primary/10 blur-3xl" />
+          <div className="relative flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+            <div className="flex items-start gap-4">
+              <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl border border-primary/30 bg-primary/10 shadow-[0_0_30px_rgba(168,85,247,0.12)]">
+                <Shield className="h-7 w-7 text-primary" />
+              </div>
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.28em] text-primary">
+                  Luxe platform / control plane
+                </p>
+                <h1 className="mt-2 text-3xl font-bold tracking-tight md:text-4xl">
+                  Platform operations
+                </h1>
+                <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
+                  Provision client workspaces, review access requests, and
+                  monitor storefront health from one secure console.
+                </p>
+              </div>
+            </div>
+            <div className="flex w-fit items-center gap-2 rounded-full border border-primary/20 bg-primary/5 px-3 py-2 text-xs font-medium text-primary">
+              <Shield className="h-3.5 w-3.5" />
+              Platform owner access
+              <ArrowUpRight className="h-3.5 w-3.5 opacity-70" />
+            </div>
           </div>
         </header>
+
+        <section
+          aria-label="Workspace overview"
+          className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
+        >
+          {metrics.map(({ label, value, icon: Icon }) => (
+            <GlassCard
+              key={label}
+              className="flex items-center justify-between gap-4 rounded-xl p-5 transition-colors hover:border-primary/30"
+            >
+              <div>
+                <p className="text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground">
+                  {label}
+                </p>
+                <p className="mt-2 text-3xl font-semibold tabular-nums">
+                  {value.toString().padStart(2, "0")}
+                </p>
+              </div>
+              <div className="flex h-11 w-11 items-center justify-center rounded-lg border border-primary/20 bg-primary/5">
+                <Icon className="h-5 w-5 text-primary" />
+              </div>
+            </GlassCard>
+          ))}
+        </section>
 
         <CreateWorkspacePanel
           onCreate={(name, email) => createWorkspace({ name, email })}
@@ -614,9 +680,18 @@ function PlatformAdminConsole() {
         <StorefrontSyncPanel />
 
         <section className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-lg font-black uppercase tracking-widest">Pending requests</h2>
-            <span className="text-xs text-muted-foreground">{requests.length} pending</span>
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-primary">
+                Access queue
+              </p>
+              <h2 className="mt-1 text-xl font-semibold tracking-tight">
+                Pending requests
+              </h2>
+            </div>
+            <span className="rounded-full border border-border/70 bg-card/60 px-3 py-1.5 text-xs text-muted-foreground">
+              {requests.length} awaiting review
+            </span>
           </div>
           {requests.length === 0 ? (
             <GlassCard className="p-6 text-sm text-muted-foreground">No pending workspace requests.</GlassCard>
@@ -641,7 +716,14 @@ function PlatformAdminConsole() {
         </section>
 
         <section className="space-y-4">
-          <h2 className="text-lg font-black uppercase tracking-widest">All workspaces</h2>
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-primary">
+              Fleet management
+            </p>
+            <h2 className="mt-1 text-xl font-semibold tracking-tight">
+              All workspaces
+            </h2>
+          </div>
           {managedWorkspaces.map((workspace) => (
             <WorkspaceCard
               key={workspace._id}
@@ -763,49 +845,51 @@ function WorkspaceCard({
   };
 
   return (
-    <GlassCard className="flex flex-col gap-4 p-5 md:flex-row md:items-center">
-      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-sm border border-primary/30 bg-primary/10">
-        <Store className="h-5 w-5 text-primary" />
-      </div>
-      <div className="min-w-0 flex-1">
-        <p className="font-bold">{workspace.name}</p>
-        <p className="text-xs text-muted-foreground">
-          {workspace.isDefault ? "PD STORES · root storefront" : `/store/${workspace.slug}`}
-        </p>
-        {!workspace.isDefault && (
-          <p className="mt-1 text-xs text-muted-foreground">
-            Requested by {workspace.requesterName ?? workspace.requesterEmail ?? "Unknown"}
-            {workspace.requesterName && workspace.requesterEmail ? ` · ${workspace.requesterEmail}` : ""}
+    <GlassCard className="overflow-hidden rounded-xl p-0">
+      <div className="flex flex-wrap items-center gap-4 p-5 md:justify-between">
+        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-primary/30 bg-primary/10">
+          <Store className="h-5 w-5 text-primary" />
+        </div>
+        <div className="min-w-[180px] flex-1">
+          <p className="font-bold">{workspace.name}</p>
+          <p className="text-xs text-muted-foreground">
+            {workspace.isDefault ? "PD STORES · root storefront" : `/store/${workspace.slug}`}
           </p>
+          {!workspace.isDefault && (
+            <p className="mt-1 text-xs text-muted-foreground">
+              Requested by {workspace.requesterName ?? workspace.requesterEmail ?? "Unknown"}
+              {workspace.requesterName && workspace.requesterEmail ? ` · ${workspace.requesterEmail}` : ""}
+            </p>
+          )}
+        </div>
+        <span className="w-fit rounded-full border border-border px-3 py-1.5 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
+          {workspace.isDefault ? "Default" : workspace.status}
+        </span>
+        {!workspace.isDefault && workspace.trialEndsAt && (
+          <span className="text-xs text-muted-foreground">
+            Trial ends {new Date(workspace.trialEndsAt).toLocaleDateString()}
+          </span>
+        )}
+        {workspace.status === "active" && !workspace.isDefault && (
+          <div className="flex gap-2">
+            <Link
+              to={`/store/${workspace.slug}`}
+              aria-label={`Open ${workspace.name} storefront`}
+              className="rounded-lg border border-border p-2 text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary"
+            >
+              <ExternalLink className="h-4 w-4" />
+            </Link>
+            <Link
+              to={`/store/${workspace.slug}/admin`}
+              className="rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-xs font-medium text-primary"
+            >
+              Open admin
+            </Link>
+          </div>
         )}
       </div>
-      <span className="w-fit rounded-sm border border-border px-2.5 py-1 text-xs uppercase tracking-widest text-muted-foreground">
-        {workspace.isDefault ? "Default" : workspace.status}
-      </span>
-      {!workspace.isDefault && workspace.trialEndsAt && (
-        <span className="text-xs text-muted-foreground">
-          Trial ends {new Date(workspace.trialEndsAt).toLocaleDateString()}
-        </span>
-      )}
-      {workspace.status === "active" && !workspace.isDefault && (
-        <div className="flex gap-2">
-          <Link
-            to={`/store/${workspace.slug}`}
-            aria-label={`Open ${workspace.name} storefront`}
-            className="rounded-sm border border-border p-2 text-muted-foreground hover:text-primary"
-          >
-            <ExternalLink className="h-4 w-4" />
-          </Link>
-          <Link
-            to={`/store/${workspace.slug}/admin`}
-            className="px-3 py-2 border border-primary/30 text-primary rounded-sm text-xs uppercase tracking-wider"
-          >
-            Open admin
-          </Link>
-        </div>
-      )}
       {!workspace.isDefault && (
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 border-t border-border/50 bg-secondary/10 p-5">
           {onApprove && (
             <button type="button" onClick={onApprove} className="inline-flex items-center gap-1 rounded-sm border border-primary/30 px-3 py-2 text-xs uppercase tracking-wider text-primary">
               <Check className="h-3.5 w-3.5" /> Approve

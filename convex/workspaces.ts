@@ -1,5 +1,6 @@
 import { v } from "convex/values";
 import { internalMutation, mutation, query } from "./_generated/server";
+import { internal } from "./_generated/api";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { isPlatformAdminUser } from "./adminAccess";
@@ -39,6 +40,8 @@ const WORKSPACE_TABLES = [
   "aboutSocialLinks",
   "messages",
 ] as const;
+
+const WORKSPACE_DELETE_BATCH_SIZE = 8;
 
 type WorkspaceTable = (typeof WORKSPACE_TABLES)[number];
 
@@ -840,6 +843,7 @@ export const deleteWorkspaceAndBackup = mutation({
       originalSlug: workspace.slug,
       ownerEmail: workspace.ownerEmail ?? null,
       deletedAt: Date.now(),
+      deletionStatus: "deleting",
     });
     await enqueueStorefrontSync(
       ctx,
@@ -848,7 +852,7 @@ export const deleteWorkspaceAndBackup = mutation({
       "delete",
       workspace._id,
     );
-    let sequence = 0;
+    const sequence = 0;
     await ctx.db.insert("workspaceBackupItems", {
       backupId,
       sequence,
@@ -856,38 +860,86 @@ export const deleteWorkspaceAndBackup = mutation({
       originalId: workspace._id,
       document: JSON.stringify(workspace),
     });
-    sequence += 1;
+    await ctx.db.delete(workspace._id);
+    await ctx.scheduler.runAfter(
+      0,
+      internal.workspaces.continueWorkspaceDelete,
+      { backupId, workspaceId: workspace._id, tableIndex: 0 },
+    );
+    return backupId;
+  },
+});
 
-    for (const tableName of WORKSPACE_TABLES) {
-      const documents = ctx.db
-        .query(tableName as "categories")
-        .withIndex("by_workspace", (q) =>
-          q.eq("workspaceId", workspace._id),
-        );
-      for await (const document of documents) {
-        if (tableName === "categories" || tableName === "products") {
-          await enqueueStorefrontSync(
-            ctx,
-            tableName === "categories" ? "category" : "product",
-            document._id,
-            "delete",
-            workspace._id,
-          );
-        }
-        await ctx.db.insert("workspaceBackupItems", {
-          backupId,
-          sequence,
-          tableName,
-          originalId: document._id,
-          document: JSON.stringify(document),
-        });
-        sequence += 1;
-        await ctx.db.delete(document._id);
-      }
+export const continueWorkspaceDelete = internalMutation({
+  args: {
+    backupId: v.id("workspaceBackups"),
+    workspaceId: v.id("workspaces"),
+    tableIndex: v.number(),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const backup = await ctx.db.get(args.backupId);
+    if (!backup || backup.deletionStatus !== "deleting") return null;
+    if (!Number.isInteger(args.tableIndex) || args.tableIndex < 0) {
+      throw new Error("Invalid workspace deletion progress");
     }
 
-    await ctx.db.delete(workspace._id);
-    return backupId;
+    if (args.tableIndex >= WORKSPACE_TABLES.length) {
+      await ctx.db.patch(backup._id, { deletionStatus: "complete" });
+      return null;
+    }
+
+    const tableName = WORKSPACE_TABLES[args.tableIndex];
+    const documents = await ctx.db
+      .query(tableName as "categories")
+      .withIndex("by_workspace", (q) =>
+        q.eq("workspaceId", args.workspaceId),
+      )
+      .take(WORKSPACE_DELETE_BATCH_SIZE);
+
+    let sequence = await ctx.db
+      .query("workspaceBackupItems")
+      .withIndex("by_backup_and_sequence", (q) =>
+        q.eq("backupId", backup._id),
+      )
+      .order("desc")
+      .first()
+      .then((item) => (item?.sequence ?? -1) + 1);
+
+    for (const document of documents) {
+      if (tableName === "categories" || tableName === "products") {
+        await enqueueStorefrontSync(
+          ctx,
+          tableName === "categories" ? "category" : "product",
+          document._id,
+          "delete",
+          args.workspaceId,
+        );
+      }
+      await ctx.db.insert("workspaceBackupItems", {
+        backupId: backup._id,
+        sequence,
+        tableName,
+        originalId: document._id,
+        document: JSON.stringify(document),
+      });
+      sequence += 1;
+      await ctx.db.delete(document._id);
+    }
+
+    await ctx.scheduler.runAfter(
+      0,
+      internal.workspaces.continueWorkspaceDelete,
+      {
+        backupId: backup._id,
+        workspaceId: args.workspaceId,
+        tableIndex:
+          documents.length === WORKSPACE_DELETE_BATCH_SIZE
+            ? args.tableIndex
+            : args.tableIndex + 1,
+      },
+    );
+    return null;
   },
 });
 
@@ -900,6 +952,10 @@ export const listWorkspaceBackups = query({
       originalSlug: v.string(),
       ownerEmail: v.union(v.string(), v.null()),
       deletedAt: v.number(),
+      deletionStatus: v.union(
+        v.literal("deleting"),
+        v.literal("complete"),
+      ),
       restoredAt: v.union(v.number(), v.null()),
       restoredWorkspaceId: v.union(v.id("workspaces"), v.null()),
     }),
@@ -917,6 +973,7 @@ export const listWorkspaceBackups = query({
       originalSlug: backup.originalSlug,
       ownerEmail: backup.ownerEmail,
       deletedAt: backup.deletedAt,
+      deletionStatus: backup.deletionStatus ?? "complete",
       restoredAt: backup.restoredAt ?? null,
       restoredWorkspaceId: backup.restoredWorkspaceId ?? null,
     }));
@@ -937,6 +994,9 @@ export const restoreWorkspaceFromBackup = mutation({
     }
     const backup = await ctx.db.get(args.backupId);
     if (!backup) throw new Error("Workspace backup not found");
+    if (backup.deletionStatus === "deleting") {
+      throw new Error("Workspace backup is still being prepared");
+    }
     if (backup.restoredAt) {
       throw new Error("This backup has already been restored");
     }
@@ -1061,6 +1121,9 @@ export const permanentlyDeleteWorkspaceBackup = mutation({
     }
     const backup = await ctx.db.get(args.backupId);
     if (!backup) throw new Error("Workspace backup not found");
+    if (backup.deletionStatus === "deleting") {
+      throw new Error("Workspace backup is still being prepared");
+    }
     if (args.expectedName.trim() !== backup.originalName) {
       throw new Error("Workspace name confirmation did not match");
     }

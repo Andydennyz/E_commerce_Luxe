@@ -434,6 +434,9 @@ export default defineSchema({
     originalSlug: v.string(),
     ownerEmail: v.union(v.string(), v.null()),
     deletedAt: v.number(),
+    deletionStatus: v.optional(
+      v.union(v.literal("deleting"), v.literal("complete")),
+    ),
     restoredAt: v.optional(v.number()),
     restoredWorkspaceId: v.optional(v.id("workspaces")),
   }).index("by_deleted_at", ["deletedAt"]),
